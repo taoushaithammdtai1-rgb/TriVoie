@@ -16,6 +16,7 @@ import zipfile
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 if __package__ in (None, ""):  # lancement direct : python src/trivoie/importer.py
@@ -43,6 +44,7 @@ FICHIERS = {
     "geo_communes": "communes.json",
     "fap": "dares_nomenclature_fap2021.csv",
     "dares_salaire": "Qualité de l'emploi - salaire mensuel net médian.xlsx",
+    "formations": "formations_pilote.csv",
 }
 LIFT = RACINE / "data" / "lift"     # extrait du zip LIFT : rome_metiers.csv et SOURCE.txt
 FICHIERS_MANUELS = {
@@ -70,6 +72,11 @@ SALAIRES_COLONNES = ["code_rome", "metier", "territoire", "salaire_min", "salair
 URL_DATAEMPLOI = "https://dataemploi.francetravail.fr/emploi/metier/chiffres-cles/NAT/FR/M1607"
 LIFT_COLONNES = ["rome", "intitule", "domaine", "n_savoir_faire", "s", "rang_pct", "voie",
                  "fiche_parente"]
+FORMATION_COLONNES = (["date_extract", "nom_of", "numero_formation", "intitule_formation",
+                       "code_departement", "code_region", "code_rncp", "nb_session_a_distance",
+                       "nombre_heures_total_mean", "frais_ttc_tot_mean"]
+                      + [f"code_rome_{i}" for i in range(1, 6)]
+                      + [f"code_formacode_{i}" for i in range(1, 6)])
 FORMACODE_COLONNES = ["Code ROME 26M10 V62", "Libellé fiche ROME 26M10 V62",
                       "Code OGR ROME 26M10 V62", "Code FORMACODE V14", "Libellé FORMACODE V14"]
 
@@ -560,6 +567,99 @@ def lire_lift(chemin, metiers, journal):
     return source, ia
 
 
+# ------------------------------------------------------------------ formations
+def decimal_fr(v, champ):
+    try:
+        return Decimal(v.strip().replace(",", "."))
+    except InvalidOperation:
+        raise ErreurImport(f"formations : {champ} illisible {v!r}") from None
+
+
+def lire_formations(chemin, codes_rome, codes_dep, journal):
+    """Formations (une ligne par formation et département) et leurs codes ROME / Formacode."""
+    src = "formations"
+    lignes = lire_csv(chemin, FORMATION_COLONNES, ";", exact=False)
+    formations, details, durees_nulles, dates = [], [], 0, set()
+    for i, r in enumerate(lignes, start=1):
+        dep = texte(r["code_departement"])
+        if dep is not None and dep not in codes_dep:
+            raise ErreurImport(f"formations : département inconnu {dep!r}")
+        heures = decimal_fr(r["nombre_heures_total_mean"], "durée")
+        if heures < 0:
+            raise ErreurImport(f"formations : durée négative pour {r['numero_formation']}")
+        if heures == 0:           # 0 heure = durée inconnue (à confirmer) : NULL
+            heures, durees_nulles = None, durees_nulles + 1
+        prix = decimal_fr(r["frais_ttc_tot_mean"], "prix")
+        if prix <= 0:
+            raise ErreurImport(f"formations : prix nul ou négatif pour {r['numero_formation']}")
+        distance = r["nb_session_a_distance"].strip()
+        if not distance.isdigit():
+            raise ErreurImport(f"formations : nb_session_a_distance illisible {distance!r}")
+        extraction = date.fromisoformat(r["date_extract"])
+        dates.add(extraction)
+        formations.append((i, r["numero_formation"], r["intitule_formation"], texte(r["nom_of"]),
+                           texte(r["code_rncp"]), dep, int(distance) > 0, heures, prix,
+                           extraction, src))
+        details.append((i, [r[f"code_rome_{k}"] for k in range(1, 6)],
+                        [r[f"code_formacode_{k}"] for k in range(1, 6)]))
+    journal.append(Etape("formation", src, len(lignes), len(formations), 0,
+                         f"durée de 0 heure -> NULL (inconnue) : {durees_nulles} ; "
+                         f"sans département : {sum(1 for f in formations if f[5] is None)}"))
+    dt, url = info_telechargement(chemin)
+    source = Source(src, "Offre de formation Mon Compte Formation (extrait : 8 métiers pilotes)",
+                    "Caisse des Dépôts", relatif(chemin),
+                    version="extraction du " + ", ".join(sorted(str(d) for d in dates)),
+                    date_telechargement=dt, url=url)
+    return source, formations, details
+
+
+def lier_formations(details, codes_rome, parent_de, formacodes_de, journal):
+    """formation_metier : liens directs, puis replis Formacode et fiche parente.
+
+    Les replis ne concernent que les métiers pilotes sans aucun lien direct : l'extrait
+    Mon Compte Formation est filtré sur ces métiers (à confirmer pour les autres)."""
+    liens, hors_v63 = {}, 0
+    for fid, romes, _ in details:
+        for rang, code in enumerate(romes, start=1):
+            if not code:
+                continue
+            if code not in codes_rome:
+                hors_v63 += 1
+                continue
+            liens.setdefault((fid, code), (rang, "directe"))
+    directs = {code for _, code in liens}
+    nb_directs = len(liens)
+    replis = defaultdict(int)
+    for metier in METIERS_PILOTE:
+        if metier in directs:
+            continue
+        fc = formacodes_de.get(metier, set())
+        trouves = {}
+        for fid, _, codes_fc in details:
+            rangs = [k for k, c in enumerate(codes_fc, start=1) if c and c in fc]
+            if rangs:
+                trouves[fid] = (min(rangs), "formacode")
+        if not trouves:
+            p = parent_de[metier]
+            for fid, romes, _ in details:
+                if p in romes:
+                    trouves[fid] = (romes.index(p) + 1, "fiche_parente")
+        for fid, valeur in trouves.items():
+            liens[(fid, metier)] = valeur
+            replis[(metier, valeur[1])] += 1
+    lignes = [(fid, code, rang, methode) for (fid, code), (rang, methode) in sorted(liens.items())]
+    sans = [m for m in METIERS_PILOTE if m not in {c for _, c in liens}]
+    journal.append(Etape("formation_metier (directe)", "formations", nb_directs + hors_v63,
+                         nb_directs, hors_v63, "code ROME absent du ROME v63" if hors_v63 else ""))
+    journal.append(Etape("formation_metier (replis)", "formations", len(lignes) - nb_directs,
+                         len(lignes) - nb_directs, 0,
+                         "métiers pilotes sans lien direct : "
+                         + (", ".join(f"{m} {meth} {n}" for (m, meth), n in sorted(replis.items()))
+                            or "aucun repli trouvé")
+                         + (f" ; toujours sans formation : {', '.join(sans)}" if sans else "")))
+    return lignes
+
+
 # ------------------------------------------------------------------ ROME v63
 class ArchiveRome:
     def __init__(self, chemin):
@@ -779,8 +879,10 @@ def lire_formacode(chemin_zip, codes_rome, journal):
             continue
         donnees.append((code_rome, code_fc, libelle_fc,
                         None if ogr is None else str(ogr), libelle_rome, src))
-    journal.append(Etape("metier_formacode", src, len(donnees) + hors,
-                         len(donnees), hors, "code ROME v62 absent de la v63" if hors else ""))
+    journal.append(Etape("formacode (repli des formations)", src, len(donnees) + hors,
+                         len(donnees), hors,
+                         "lu pour le repli, non stocké"
+                         + (" ; code ROME v62 absent de la v63" if hors else "")))
     version = f"Formacode {infos.get('Version formacode')} / {infos.get('Version ROME V4')}"
     source = Source(src, "Correspondance ROME - Formacode", "France Travail",
                     f"{relatif(chemin_zip)} / {noms[0]}", version=version,
@@ -812,13 +914,17 @@ COLONNES = {
                        "saisonniers", "saisonniers_masque", "source_id"],
     "salaire": ["code_fap", "niveau_fap", "code_rome", "nature", "type", "montant", "periode",
                 "methode", "source_id"],
+    "formation": ["id", "numero_formation", "intitule", "organisme", "code_rncp",
+                  "code_departement", "a_distance", "heures", "prix_ttc", "date_extraction",
+                  "source_id"],
+    "formation_metier": ["formation_id", "code_rome", "rang", "methode"],
     "journal_import": ["etape", "source_id", "lignes_lues", "lignes_chargees",
                        "lignes_ecartees", "raison"],
 }
 ORDRE = ["source", "region", "departement", "commune", "bassin_emploi",
          "metier", "competence", "metier_competence", "passerelle",
          "fap", "metier_fap", "demande_locale", "salaire",
-         "journal_import"]
+         "formation", "formation_metier", "journal_import"]
 
 
 def copier(cur, table, lignes):
@@ -872,6 +978,17 @@ def lire_tout(chemins):
     sources += [src_sal, src_off]
     tables["salaire"] = net + brut
 
+    src_fc, formacode = lire_formacode(chemins["opendata"], codes, journal)
+    formacodes_de = defaultdict(set)
+    for code_rome, code_fc, *_ in formacode:
+        formacodes_de[code_rome].add(code_fc)
+    src_for, formations, details = lire_formations(chemins["formations"], codes, codes_dep,
+                                                   journal)
+    sources += [src_fc, src_for]
+    tables["formation"] = formations
+    tables["formation_metier"] = lier_formations(
+        details, codes, {m[0]: m[4] for m in rome["metier"]}, formacodes_de, journal)
+
     tables["source"] = [s.ligne() for s in sources]
     return tables, journal
 
@@ -891,6 +1008,9 @@ def importer(url=None, fichiers=None, afficher=True):
             cur.execute(schema_sql)
             for table in ORDRE:
                 copier(cur, table, tables[table])
+            # les id des formations sont fournis : la séquence reprend après le plus grand
+            cur.execute(f"SELECT setval(pg_get_serial_sequence('{SCHEMA}.formation', 'id'), "
+                        f"(SELECT COALESCE(max(id), 0) + 1 FROM {SCHEMA}.formation), false)")
         comptes = {t: conn.execute(f"SELECT count(*) FROM {SCHEMA}.{t}").fetchone()[0]
                    for t in ORDRE}
     if afficher:
