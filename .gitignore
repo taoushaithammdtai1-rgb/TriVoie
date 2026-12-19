@@ -1,0 +1,49 @@
+# Donnees volumineuses : voir data/README.md pour les retrouver
+data/raw/
+data/processed/
+/*.xlsx
+/*.zip
+*.db
+*.sqlite
+*.sqlite3
+
+# Sauvegardes PostgreSQL (pg_dump)
+*.dump
+*.backup
+sauvegardes/
+
+# CV et secrets : ne jamais publier
+cv/
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.ipynb_checkpoints/
+.pytest_cache/
+
+# Interface web
+node_modules/
+dist/
+
+# LaTeX
+*.aux
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.toc
+*.synctex.gz
+
+# Systeme et editeurs
+.DS_Store
+Thumbs.db
+desktop.ini
+~$*
+.vscode/
+.idea/

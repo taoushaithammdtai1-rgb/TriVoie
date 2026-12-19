@@ -1,0 +1,460 @@
+\documentclass[12pt,a4paper]{article}
+\newcommand{\mentionDoc}{Cahier des charges et conception -- \textbf{Hackathon}\\
+  Master Data \& Intelligence Artificielle -- Institut National des Postes et Télécommunications}
+\newcommand{\titreDoc}{TriVoie}
+\newcommand{\sousTitreDoc}{Comparer trois voies professionnelles\\ à partir d'un CV et de données publiques\\[4pt] \normalsize Version 3 -- 16 décembre 2026}
+\newcommand{\titreCourt}{TriVoie -- Cahier des charges et conception}
+\newcommand{\auteurs}{TAOUS Haitham \\ AGROU Abdelali}
+\newcommand{\anneeUniv}{2026 - 2027}
+\usepackage{inpt}
+\usepackage{xurl}
+\usepackage{tikz}
+\usetikzlibrary{babel,positioning,arrows.meta,fit,calc}
+\definecolor{bleu}{HTML}{1F7FBF}
+\tikzset{
+  bloc/.style={draw=bleu!80!black,fill=bleu!7,rounded corners=2pt,align=center,font=\footnotesize,minimum height=1cm,inner sep=4pt},
+  neutre/.style={bloc,draw=black!55,fill=black!4},
+  fl/.style={-{Stealth[length=2mm]},draw=black!65,semithick},
+  et/.style={font=\scriptsize,align=center}}
+\newcommand{\tab}{\centering\small\setstretch{1.08}\renewcommand{\arraystretch}{1.22}}
+\begin{document}
+\pageDeGarde
+{\setstretch{1}\setlength{\parskip}{0pt}\small\tableofcontents}
+\newpage
+
+\sectionNonNumerotee{Synthèse}
+TriVoie aide une personne à choisir entre \textbf{rester et progresser}, \textbf{évoluer vers un métier proche} et \textbf{se reconvertir}. Elle dépose son CV, corrige les compétences détectées, puis compare les trois voies selon ses priorités. Chaque chiffre renvoie à sa source.
+
+Le document comprend trois parties : le besoin, la conception de la solution et l'organisation du travail. La conception s'appuie sur une lecture des fichiers réunis par l'équipe. Cette lecture a modifié un choix important : la comparaison exacte des compétences est trop stricte, il faut une comparaison \textbf{à trois niveaux} (section~\ref{appariement}).
+
+Le pilote proposé couvre 8 métiers et 2 régions françaises. Les choix encore ouverts sont réunis en section~\ref{decisions}.
+
+\part{Cahier des charges}
+\section{Problématique et objectifs}
+\textbf{Comment aider une personne à choisir entre plusieurs trajectoires professionnelles, à partir de son CV et de données fiables ?}
+
+Les informations sur les métiers, les compétences, le recrutement, les salaires et les formations existent, mais elles sont dispersées. La personne doit les relier seule à son parcours.
+
+TriVoie poursuit quatre objectifs :
+\begin{enumerate}
+  \item transformer un CV en un profil structuré, validé par l'utilisateur ;
+  \item mesurer les écarts entre ce profil et un métier ;
+  \item comparer trois voies avec les mêmes critères ;
+  \item montrer la source, la date et les limites de chaque chiffre.
+\end{enumerate}
+
+\textbf{Public principal (proposition) :} les personnes en évolution ou en reconversion. Les conseillers et les jeunes diplômés sont des publics secondaires.
+
+\section{Outils existants et positionnement}
+\begin{table}[H]\tab
+  \begin{tabular}{L{4.2cm}|L{5.9cm}|L{4.6cm}}
+    \hline
+    \textbf{Outil} & \textbf{Ce qu'il propose} & \textbf{Non mentionné sur sa page} \\ \filetDouble
+    Changer de métier, France Travail~\cite{cdm} & Compétences acquises et à développer, perspectives, offres & Salaires ; comparaison de métiers \\ \hline
+    Europass Skill Gap~\cite{euro} & Écart entre un profil et un métier ou une offre & Salaires ; données régionales ; scénarios \\ \hline
+    ReSkill~\cite{reskill} & Métiers notés, formations, exposition à l'IA & Comparaison de trajectoires \\ \hline
+    TransitioCareer~\cite{transitio} & Métiers compatibles avec salaires & Sources des salaires ; comparaison \\ \hline
+  \end{tabular}
+  \caption{Outils existants, d'après leurs pages publiques (outils non testés)}
+\end{table}
+L'import d'un CV et l'analyse des écarts ne suffisent donc pas à différencier le projet. \textbf{La différence de TriVoie est la comparaison de plusieurs voies, réglée par l'utilisateur et justifiée chiffre par chiffre.}
+
+\section{Périmètre fonctionnel}
+La solution comprend quatre modules :
+\begin{itemize}
+  \item \textbf{Module A, Baromètre :} l'état du marché pour un métier et une région ;
+  \item \textbf{Module B, Profil :} le CV, les compétences détectées et leur validation ;
+  \item \textbf{Module C, Comparateur :} les écarts, les trois voies et leur classement ;
+  \item \textbf{Module D, Preuves et synthèse :} les sources, les limites et l'export.
+\end{itemize}
+
+\begin{table}[H]\tab
+  \begin{tabular}{c|L{4.2cm}|c|L{7.9cm}}
+    \hline
+    \textbf{ID} & \textbf{Exigence} & \textbf{Priorité} & \textbf{Critère d'acceptation} \\ \filetDouble
+    B1 & Déposer un CV (PDF ou Word) & 1 & Un CV contenant du texte est lu ; sinon l'utilisateur peut coller son parcours. \\ \hline
+    B2 & Détecter le profil & 1 & Expériences, formations et compétences s'affichent avec la phrase d'origine. \\ \hline
+    B3 & Valider le profil & 1 & Chaque compétence peut être confirmée, corrigée, retirée ou ajoutée. \\ \hline
+    C1 & Analyser les écarts & 1 & Chaque compétence du métier est classée acquise, proche ou à développer. \\ \hline
+    C2 & Comparer trois voies & 1 & Les trois voies sont évaluées sur les mêmes critères. \\ \hline
+    C3 & Régler les priorités & 1 & Le classement change dès qu'une priorité change. \\ \hline
+    D1 & Montrer les preuves & 1 & Aucun chiffre ne s'affiche sans source, date et territoire. \\ \hline
+    A1 & Consulter le baromètre & 2 & Un écran présente les indicateurs d'un métier dans une région. \\ \hline
+    C4 & Coller une offre & 2 & L'outil affiche les compétences de l'offre absentes du profil. \\ \hline
+    C5 & Passer à l'action & 2 & Un lien ouvre la recherche d'offres sur le site de France Travail. \\ \hline
+    D2 & Exporter la synthèse & 2 & Le PDF contient les trois voies, les sources et les limites. \\ \hline
+    A2 & Exporter le baromètre & 3 & Le rapport reprend les indicateurs affichés. \\ \hline
+  \end{tabular}
+  \caption{Exigences fonctionnelles (1 : indispensable, 2 : important, 3 : si possible)}
+\end{table}
+
+\subsection*{Exigences de qualité}
+\begin{itemize}
+  \item \textbf{Explicable :} le classement vient d'un calcul visible, pas d'une réponse de l'IA.
+  \item \textbf{Honnête :} une donnée absente est signalée, jamais estimée ni remplacée par zéro.
+  \item \textbf{Robuste :} la démonstration fonctionne avec des fichiers enregistrés, sans API externe.
+  \item \textbf{Respectueuse des données :} le CV n'est pas conservé après lecture.
+\end{itemize}
+
+\subsection*{Hors du MVP}
+Comptes utilisateurs, stockage de CV, CV scannés, chatbot, offres en direct, autres pays et couverture de tous les métiers.
+
+\section{Pilote et scénario de démonstration}
+\begin{table}[H]\tab
+  \begin{tabular}{L{3cm}|L{11.8cm}}
+    \hline
+    \textbf{Famille} & \textbf{Métiers et codes ROME} \\ \filetDouble
+    Administratif & Assistant administratif (M1607), secrétaire comptable (M1608), secrétaire médical (M1609) \\ \hline
+    RH & Assistant RH (M1501), chargé de recrutement (M1502) \\ \hline
+    Data & Data analyst (M1419), data scientist (M1405), data engineer (M1811) \\ \hline
+  \end{tabular}
+  \caption{Métiers du pilote proposé, en Île-de-France et Auvergne-Rhône-Alpes}
+\end{table}
+\textbf{Sarah}, profil fictif, est assistante administrative. Elle dépose son CV et corrige une compétence. TriVoie compare son métier actuel, assistant RH et data analyst. Elle privilégie une formation courte : le classement change. Elle ouvre un chiffre pour voir sa source, puis exporte la synthèse.
+
+Le métier d'assistant RH figure bien parmi les passerelles du ROME depuis celui d'assistant administratif. Celui de data analyst n'y figure pas : c'est une vraie reconversion.
+
+\part{Conception de la solution}
+\section{Architecture}
+\begin{figure}[H]\centering
+\begin{tikzpicture}[node distance=7mm and 9mm]
+  \node[bloc,minimum width=13.6cm] (ui) {\textbf{Interface web} (React)\\ Baromètre \quad|\quad Mon profil \quad|\quad Mes trois voies \quad|\quad Synthèse};
+  \node[bloc,below=of ui,minimum width=13.6cm,minimum height=2.5cm] (api) {};
+  \node[font=\footnotesize\bfseries,anchor=north] at ([yshift=-1mm]api.north) {API Python (FastAPI)};
+  \node[neutre,fill=white,minimum width=2.9cm] (m1) at ([xshift=-4.95cm,yshift=-3mm]api.center) {Lecture\\ du CV};
+  \node[neutre,fill=white,minimum width=2.9cm] (m2) at ([xshift=-1.65cm,yshift=-3mm]api.center) {Appariement\\ des compétences};
+  \node[neutre,fill=white,minimum width=2.9cm] (m3) at ([xshift=1.65cm,yshift=-3mm]api.center) {Classement\\ des voies};
+  \node[neutre,fill=white,minimum width=2.9cm] (m4) at ([xshift=4.95cm,yshift=-3mm]api.center) {Preuves\\ et export};
+  \node[neutre,below=12mm of api.south west,anchor=north west,minimum width=3.6cm] (llm) {Modèle de langage\\ (service externe)};
+  \node[bloc,below=12mm of api.south east,anchor=north east,minimum width=7.2cm] (db) {\textbf{Base SQLite}\\ métiers, compétences, marché, sources};
+  \node[neutre,below=of db,minimum width=7.2cm] (etl) {Scripts Python d'import};
+  \node[neutre,below=of etl,minimum width=7.2cm] (src) {ROME, BMO, formations, salaires, LIFT, API Géo};
+  \draw[fl,<->] (ui) -- (api);
+  \draw[fl,<->] (llm.north) -- node[et,right]{texte sans\\ identité} (llm.north|-api.south);
+  \draw[fl,<->] (db.north) -- (db.north|-api.south);
+  \draw[fl] (etl) -- (db);
+  \draw[fl] (src) -- (etl);
+\end{tikzpicture}
+\caption{Architecture de TriVoie}
+\end{figure}
+
+\textbf{Python pour toute la partie serveur.} La lecture des CV et l'import des données se font en Python. Utiliser le même langage pour l'API évite de maintenir deux serveurs. Ce choix remplace Node.js, prévu auparavant.
+
+\textbf{SQLite pour le hackathon.} La base tient dans un seul fichier et ne demande aucune installation. Le passage à PostgreSQL restera possible.
+
+\textbf{Un rôle limité pour l'IA.} Le modèle de langage extrait des informations d'un texte. Il ne calcule aucune note et ne choisit aucune voie.
+
+\section{Données}
+\begin{table}[H]\tab
+  \begin{tabular}{L{3.6cm}|L{4.1cm}|L{2.9cm}|L{3.6cm}}
+    \hline
+    \textbf{Source} & \textbf{Apport} & \textbf{Récupération} & \textbf{État} \\ \filetDouble
+    ROME 4.0, v63~\cite{rome} & Métiers, compétences, passerelles & Fichiers CSV & Disponible \\ \hline
+    Enquête BMO 2026~\cite{bmo} & Projets de recrutement & Fichier Excel & Disponible ; lien avec ROME à créer \\ \hline
+    Offre de formation, Caisse des Dépôts~\cite{cdc} & Formations par code ROME, heures, région & API ou fichier & À récupérer ; prix à confirmer \\ \hline
+    Data Emploi~\cite{dataemploi} & Salaires proposés par métier & Relevé manuel & À relever \\ \hline
+    Indice LIFT, HEC~\cite{lift} & Exposition théorique à l'IA & Fichiers CSV & À télécharger \\ \hline
+    API Géo~\cite{geo} & Communes, départements, régions & API & À appeler \\ \hline
+    Mots-clés de CV par métier~\cite{mots} & Compétences issues d'offres et de profils & Fichier CSV & Facultatif \\ \hline
+  \end{tabular}
+  \caption{Sources retenues}
+\end{table}
+
+\subsection*{Constats sur les fichiers réunis}
+\begin{itemize}
+  \item Le ROME compte 1~923 métiers et 18~601 passerelles. Pour chaque métier, il signale les compétences principales.
+  \item Les CSV du ROME sont en version 63, les fichiers Excel en version 62. Les CSV servent de référence.
+  \item Deux fichiers sur les secteurs d'activité (NAF) ne sont pas encodés en UTF-8, malgré leur nom.
+  \item Dans l'enquête BMO, 24~\% des lignes portent un astérisque à la place du nombre de projets. Elles sont traitées comme non disponibles.
+  \item Les fichiers sur l'indemnisation du chômage ne contiennent pas de salaire par métier. Ils sont écartés.
+\end{itemize}
+L'API des offres d'emploi de France Travail est suspendue, d'après sa fiche~\cite{offres}. La solution n'en dépend pas.
+
+\section{Modèle de données}
+\begin{figure}[H]\centering
+\begin{tikzpicture}[
+  ent/.style={draw=bleu!80!black,fill=bleu!7,align=left,font=\scriptsize,text width=3.15cm,inner sep=4pt},
+  card/.style={font=\scriptsize,fill=white,inner sep=1pt}]
+  \node[ent] (met) at (0,0) {\textbf{metier}\\ \underline{code\_rome}\\ libelle\\ domaine};
+  \node[ent] (mc) at (5.75,0) {\textbf{metier\_competence}\\ \underline{code\_rome, code\_ogr}\\ principale};
+  \node[ent] (comp) at (11.5,0) {\textbf{competence}\\ \underline{code\_ogr}\\ libelle, type\\ macro, objectif};
+  \node[ent] (pas) at (0,3) {\textbf{passerelle}\\ \underline{code\_rome, code\_cible}\\ ordre};
+  \node[ent] (form) at (5.75,3) {\textbf{formation}\\ \underline{id}\\ code\_rome, intitule\\ heures, prix, region};
+  \node[ent] (src) at (11.5,3) {\textbf{source}\\ \underline{id}\\ nom, version\\ date, licence, url};
+  \node[ent] (fap) at (0,-3.1) {\textbf{metier\_fap}\\ \underline{code\_rome, code\_fap}\\ qualite\_lien};
+  \node[ent] (dem) at (5.75,-3.1) {\textbf{demande\_locale}\\ \underline{code\_fap, bassin, annee}\\ projets, difficiles\\ departement, region};
+  \node[ent] (ind) at (11.5,-3.1) {\textbf{indicateur}\\ \underline{id}\\ code\_rome, territoire\\ type, valeur, periode};
+  \draw (met) -- node[card,pos=.22]{1} node[card,pos=.78]{n} (mc);
+  \draw (mc) -- node[card,pos=.22]{n} node[card,pos=.78]{1} (comp);
+  \draw (met) -- node[card,pos=.25]{1} node[card,pos=.75]{n} (pas);
+  \draw (met) -- node[card,pos=.25]{1} node[card,pos=.75]{n} (fap);
+  \draw (met.north east) -- node[card,pos=.2]{1} node[card,pos=.8]{n} (form.south west);
+  \draw (fap) -- node[card,pos=.22]{n} node[card,pos=.78]{n} (dem);
+  \draw (met.south east) -- ++(.35,-.35) -- ++(0,-.15) -| node[card,pos=.1]{1} node[card,pos=.92]{n} (ind.north);
+\end{tikzpicture}
+\caption{Modèle de données du marché (clés soulignées)}
+\end{figure}
+
+La table \texttt{indicateur} regroupe les salaires et l'exposition à l'IA. Les tables \texttt{formation}, \texttt{demande\_locale} et \texttt{indicateur} portent aussi un champ \texttt{source\_id}, omis du schéma pour le garder lisible. C'est ce champ qui permet d'afficher la preuve d'un chiffre.
+
+Le \textbf{profil} de l'utilisateur n'entre pas dans cette base. Il reste en mémoire pendant la session, avec trois listes : expériences, formations et compétences. Chaque compétence garde la phrase d'origine, son niveau de confiance et son statut (détectée, confirmée ou ajoutée).
+
+\section{Du CV au profil}
+\begin{figure}[H]\centering
+\begin{tikzpicture}[node distance=5mm,e/.style={bloc,minimum width=2.75cm,minimum height=1.35cm}]
+  \node[e] (a) {\textbf{1. Dépôt}\\ PDF, Word\\ ou texte collé};
+  \node[e,right=of a] (b) {\textbf{2. Lecture}\\ extraction\\ du texte};
+  \node[e,right=of b] (c) {\textbf{3. Masquage}\\ nom, adresse,\\ contacts};
+  \node[e,right=of c] (d) {\textbf{4. Détection}\\ par le modèle\\ de langage};
+  \node[e,below=9mm of d] (f) {\textbf{5. Contrôle}\\ la phrase existe\\ dans le CV ?};
+  \node[e,left=of f] (g) {\textbf{6. Liaison}\\ avec les codes\\ du ROME};
+  \node[e,left=of g] (h) {\textbf{7. Validation}\\ par\\ l'utilisateur};
+  \node[e,left=of h] (i) {\textbf{8. Profil}\\ prêt pour la\\ comparaison};
+  \draw[fl] (a)--(b); \draw[fl] (b)--(c); \draw[fl] (c)--(d); \draw[fl] (d)--(f);
+  \draw[fl] (f)--(g); \draw[fl] (g)--(h); \draw[fl] (h)--(i);
+\end{tikzpicture}
+\caption{Traitement d'un CV}
+\end{figure}
+\begin{itemize}
+  \item \textbf{Étape 2 :} si le fichier ne contient pas de texte, comme un CV scanné, TriVoie invite à coller le parcours.
+  \item \textbf{Étape 5 :} une compétence dont la phrase d'origine est introuvable dans le CV est rejetée. Cette règle limite les inventions du modèle.
+  \item \textbf{Étape 6 :} la liaison combine les appellations du ROME et une recherche par similarité de texte.
+  \item \textbf{Étape 7 :} rien n'est calculé avant la validation. Le fichier est alors déjà supprimé.
+\end{itemize}
+
+\section{Appariement des compétences}\label{appariement}
+Une comparaison limitée aux codes identiques donne des résultats trop faibles. Entre assistant administratif et assistant RH, seuls 6 éléments sur 67 ont le même code. Pourtant, \og Réaliser la gestion administrative des contrats \fg{}, compétence principale de l'assistant RH, est voisine de compétences déjà présentes chez l'assistant administratif. TriVoie utilise donc l'arborescence du ROME :
+
+\begin{table}[H]\tab
+  \begin{tabular}{L{4.6cm}|L{5.4cm}|c|L{3cm}}
+    \hline
+    \textbf{Situation} & \textbf{Règle} & \textbf{Valeur} & \textbf{Affichage} \\ \filetDouble
+    Compétence identique & Même code & 1 & Acquise \\ \hline
+    Compétence voisine & Même macro-compétence & 0,5 & Proche \\ \hline
+    Même type d'activité & Même objectif & 0,25 & Proche \\ \hline
+    Aucun lien & -- & 0 & À développer \\ \hline
+  \end{tabular}
+  \caption{Niveaux d'appariement (valeurs proposées)}
+\end{table}
+
+La proximité $P$ entre un profil et un métier est une moyenne pondérée. Le poids $w_i$ vaut 2 pour une compétence principale et 1 pour les autres ; $v_i$ est la valeur du tableau précédent :
+\[ P = 100 \times \frac{\sum_i w_i\, v_i}{\sum_i w_i} \]
+
+\begin{table}[H]\tab
+  \begin{tabular}{L{5.4cm}|c|c|c}
+    \hline
+    \textbf{Métier visé} & \textbf{Passerelle ROME} & \textbf{Codes identiques} & \textbf{Proximité $P$} \\ \filetDouble
+    Secrétaire médical & Oui & 8 sur 50 & 36 \\ \hline
+    Secrétaire comptable & Oui & 9 sur 55 & 34 \\ \hline
+    Assistant RH & Oui & 6 sur 67 & 29 \\ \hline
+    Data analyst & Non & 2 sur 55 & 14 \\ \hline
+    Data scientist & Non & 1 sur 64 & 13 \\ \hline
+    Data engineer & Non & 2 sur 57 & 13 \\ \hline
+    Chargé de recrutement & Non & 3 sur 67 & 13 \\ \hline
+  \end{tabular}
+  \caption{Essai sur le ROME v63, depuis le métier d'assistant administratif. Les codes comptent compétences et savoirs ; $P$ porte sur les compétences seules.}
+\end{table}
+
+L'ordre obtenu est cohérent avec les passerelles du ROME. Il s'agit d'un profil théorique : le CV d'une personne contiendra d'autres compétences. Les valeurs restant basses, l'écran affiche le nombre de compétences acquises, proches et à développer plutôt qu'un pourcentage isolé.
+
+\subsection*{Choix des trois voies}
+\begin{enumerate}
+  \item \textbf{Rester et progresser :} le métier actuel, avec ses compétences principales à renforcer.
+  \item \textbf{Métier proche :} la passerelle ROME du pilote choisie par l'utilisateur, triée par proximité.
+  \item \textbf{Reconversion :} un métier du pilote hors passerelles, choisi selon l'intérêt de l'utilisateur.
+\end{enumerate}
+
+\section{Classement des voies}
+Chaque critère est ramené à une note de 0 à 100, où 100 est le plus favorable.
+\begin{table}[H]\tab
+  \begin{tabular}{L{3.1cm}|L{11.7cm}}
+    \hline
+    \textbf{Critère} & \textbf{Calcul proposé} \\ \filetDouble
+    Compétences & Proximité $P$ entre le profil validé et le métier \\ \hline
+    Formation courte & $100 \times (1 - \min(h / H, 1))$, avec $h$ la durée en heures et $H$ un plafond, par exemple 1~200 heures \\ \hline
+    Demande locale & Projets de recrutement de la famille de métiers dans la région, situés entre le minimum et le maximum du pilote \\ \hline
+    Salaire & Milieu de la fourchette proposée, situé entre le minimum et le maximum du pilote \\ \hline
+    Faible exposition à l'IA & $100 \times (1 - e)$, avec $e$ l'indice ramené entre 0 et 1 \\ \hline
+  \end{tabular}
+  \caption{Calcul des cinq notes}
+\end{table}
+L'utilisateur donne à chaque critère une priorité $p_k$ de 0 à 5. La note d'une voie est la moyenne de ses notes $n_k$, pondérée par ces priorités :
+\[ N = \frac{\sum_k p_k\, n_k}{\sum_k p_k} \]
+
+\begin{table}[H]\tab
+  \begin{tabular}{L{5.4cm}|c|c|c}
+    \hline
+    \textbf{Critère} & \textbf{Rester} & \textbf{Assistant RH} & \textbf{Data analyst} \\ \filetDouble
+    Compétences & 85 & 65 & 30 \\ \hline
+    Formation courte & 90 & 70 & 25 \\ \hline
+    Demande locale & 40 & 65 & 85 \\ \hline
+    Salaire & 45 & 60 & 80 \\ \hline
+    Faible exposition à l'IA & 25 & 50 & 70 \\ \hline
+    \textbf{Priorités égales} & 57 & \textbf{62} & 58 \\ \hline
+    \textbf{Formation courte $\times$ 3} & \textbf{66} & 64 & 49 \\ \hline
+  \end{tabular}
+  \caption{Effet des priorités sur le classement (notes fictives)}
+\end{table}
+
+\subsection*{Règles d'équité}
+\begin{itemize}
+  \item Si une donnée manque pour une voie, le critère est retiré du calcul \textbf{pour les trois voies} et l'écran le signale.
+  \item Si deux voies sont séparées de moins de 5 points, l'ordre reste affiché, avec la mention \og voies très proches \fg{}.
+  \item Les notes servent à comparer trois options entre elles. Elles ne mesurent pas une chance de réussite.
+\end{itemize}
+
+\section{Interface}
+\begin{table}[H]\tab
+  \begin{tabular}{L{3.4cm}|L{11.4cm}}
+    \hline
+    \textbf{Écran} & \textbf{Contenu} \\ \filetDouble
+    1. Mon profil & Dépôt du CV, compétences détectées avec leur phrase d'origine, boutons confirmer, corriger et retirer \\ \hline
+    2. Mes trois voies & Colonnes comparées, réglage des priorités, détail des écarts et des formations \\ \hline
+    3. Baromètre & Recherche par métier et région, puis indicateurs du marché \\ \hline
+    4. Synthèse & Aperçu et export PDF \\ \hline
+  \end{tabular}
+  \caption{Écrans de la solution}
+\end{table}
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[x=1cm,y=1cm,t/.style={font=\scriptsize},ti/.style={font=\scriptsize\bfseries}]
+  \draw[black!60,rounded corners=3pt] (0,0) rectangle (15,8.3);
+  \draw[black!30] (0,7.5) -- (15,7.5);
+  \node[ti,anchor=west,text=bleu] at (.3,7.9) {TriVoie};
+  \node[t,anchor=east] at (14.7,7.9) {Mon profil \quad \textbf{Mes trois voies} \quad Baromètre \quad Synthèse};
+  \node[ti,anchor=west] at (.3,7) {Mes priorités};
+  \foreach \l/\v [count=\i] in {Compétences/1,Formation courte/3,Demande locale/1,Salaire/1,Faible exposition à l'IA/1}{
+    \node[t,anchor=west] at (.3,7-\i*.95+.1) {\l};
+    \draw[black!30,line width=2pt] (.4,7-\i*.95-.25) -- (3.6,7-\i*.95-.25);
+    \draw[bleu,line width=2pt] (.4,7-\i*.95-.25) -- ({.4+3.2*\v/5},7-\i*.95-.25);
+    \fill[bleu] ({.4+3.2*\v/5},7-\i*.95-.25) circle (.09);}
+  \draw[black!30] (4,0) -- (4,7.5);
+  \foreach \x/\n/\m/\s/\a/\b/\c/\d/\e in {4.3/1. Rester/Assistante administrative/66/85/90/40/45/25,7.9/2. Métier proche/Assistante RH/64/65/70/65/60/50,11.5/3. Reconversion/Data analyst/49/30/25/85/80/70}{
+    \draw[black!40,rounded corners=2pt] (\x,.3) rectangle (\x+3.3,7.2);
+    \node[ti,anchor=west] at (\x+.1,6.9) {\n};
+    \node[t,anchor=west] at (\x+.1,6.5) {\m};
+    \node[font=\Large\bfseries,text=bleu,anchor=west] at (\x+.1,5.85) {\s};
+    \foreach \q/\r [count=\j] in {Compétences/\a,Formation/\b,Demande/\c,Salaire/\d,Exposition IA/\e}{
+      \node[t,anchor=west] at (\x+.1,5.6-\j*.72) {\q};
+      \fill[black!10] (\x+2.0,5.5-\j*.72) rectangle (\x+3.1,5.7-\j*.72);
+      \fill[bleu!70] (\x+2.0,5.5-\j*.72) rectangle ({\x+2.0+1.1*\r/100},5.7-\j*.72);}
+    \draw[black!20] (\x+.1,1.5)--(\x+3.2,1.5);
+    \node[t,anchor=west,text=bleu] at (\x+.1,1.15) {Voir les écarts};
+    \node[t,anchor=west,text=bleu] at (\x+.1,.7) {Voir les sources};}
+\end{tikzpicture}
+\caption{Maquette de l'écran « Mes trois voies » (notes fictives)}
+\end{figure}
+
+\section{API interne}
+\begin{table}[H]\tab
+  \begin{tabular}{L{5.2cm}|L{9.6cm}}
+    \hline
+    \textbf{Appel} & \textbf{Rôle} \\ \filetDouble
+    \texttt{POST /profil/cv} & Lire un CV et renvoyer le profil détecté \\ \hline
+    \texttt{POST /profil/texte} & Faire de même à partir d'un texte collé \\ \hline
+    \texttt{GET /metiers} & Lister les métiers du pilote \\ \hline
+    \texttt{GET /metiers/\{code\}/voies} & Proposer les métiers proches et les reconversions \\ \hline
+    \texttt{POST /comparaison} & Recevoir le profil validé, trois métiers, la région et les priorités ; renvoyer notes, écarts et sources \\ \hline
+    \texttt{POST /offre/analyse} & Comparer une offre collée au profil \\ \hline
+    \texttt{GET /barometre} & Donner les indicateurs d'un métier dans une région \\ \hline
+    \texttt{POST /synthese} & Produire le PDF \\ \hline
+  \end{tabular}
+  \caption{Principaux appels de l'API}
+\end{table}
+
+\section{Protection des données}
+\begin{itemize}
+  \item Le CV est lu en mémoire, puis supprimé. Le profil disparaît à la fin de la session.
+  \item Le nom, l'adresse, le téléphone et l'e-mail sont masqués avant l'appel au modèle de langage.
+  \item L'âge, la photo, le sexe et la situation familiale ne sont ni demandés ni utilisés.
+  \item L'utilisateur est informé de l'analyse et donne son accord avant de déposer son CV.
+  \item La démonstration utilise uniquement des CV fictifs.
+  \item Un déploiement réel demandera une vérification du RGPD et du règlement européen sur l'IA.
+\end{itemize}
+
+\part{Réalisation}
+\section{Organisation du travail}
+La date de rendu n'est pas encore connue. Les étapes sont donc ordonnées et validées par un résultat.
+\begin{table}[H]\tab
+  \begin{tabular}{L{3.2cm}|L{6.4cm}|L{4.9cm}}
+    \hline
+    \textbf{Étape} & \textbf{Travaux} & \textbf{Résultat attendu} \\ \filetDouble
+    1. Données & Import du ROME et de BMO, lien ROME--FAP, formations, salaires, LIFT & Les 8 métiers ont leurs cinq critères ou un manque signalé \\ \hline
+    2. Calcul & Appariement, notes et classement & Le cas de Sarah est vérifié à la main \\ \hline
+    3. Profil & Lecture des CV et validation & Cinq CV fictifs sont traités \\ \hline
+    4. Interface & Profil, trois voies, sources & Le parcours complet fonctionne \\ \hline
+    5. Compléments & Baromètre, offre collée, export & Les fonctions de priorité 2 sont prêtes \\ \hline
+    6. Présentation & Tests, support et répétition & La démonstration fonctionne hors connexion \\ \hline
+  \end{tabular}
+  \caption{Étapes de réalisation}
+\end{table}
+Pour une équipe de deux, les travaux peuvent se partager entre \textbf{données et calcul} (étapes 1 et 2) et \textbf{profil et interface} (étapes 3 et 4). Le format du résultat de \texttt{/comparaison} doit être fixé dès le départ, pour avancer en parallèle.
+
+Pour la démonstration hors connexion, le profil extrait du CV de Sarah est enregistré à l'avance.
+
+\section{Tests}
+\begin{table}[H]\tab
+  \begin{tabular}{L{3.2cm}|L{11.6cm}}
+    \hline
+    \textbf{Sujet} & \textbf{Vérification} \\ \filetDouble
+    Lecture des CV & Cinq CV fictifs de mises en page différentes, avec la liste des compétences attendues. Mesurer les compétences retrouvées et les compétences détectées à tort. \\ \hline
+    Appariement & Relecture manuelle des écarts pour chaque métier du pilote \\ \hline
+    Classement & Comparaison avec un calcul fait à la main ; test des priorités nulles et des données absentes \\ \hline
+    Preuves & Aucun chiffre affiché sans source \\ \hline
+    Utilisation & Trois personnes suivent le parcours sans aide et expliquent le classement obtenu \\ \hline
+  \end{tabular}
+  \caption{Plan de test}
+\end{table}
+
+\section{Risques}
+\begin{table}[H]\tab
+  \begin{tabular}{L{5cm}|L{9.8cm}}
+    \hline
+    \textbf{Risque} & \textbf{Réponse} \\ \filetDouble
+    Lien ROME--FAP imprécis & Le créer à la main avec la table de la Dares~\cite{fap} et afficher la qualité du lien \\ \hline
+    CV mal lu & Proposer de coller le texte ; toujours faire valider le profil \\ \hline
+    Salaires peu comparables & Relever tous les métiers sur la même période et parler de salaires proposés \\ \hline
+    Exposition à l'IA mal comprise & Rappeler que l'indice est théorique et ne prédit pas l'emploi \\ \hline
+    Périmètre trop large & Terminer les fonctions de priorité 1 avant toute autre \\ \hline
+  \end{tabular}
+  \caption{Risques et réponses}
+\end{table}
+
+\section{Décisions à valider}\label{decisions}
+\begin{table}[H]\tab
+  \begin{tabular}{c|L{8.3cm}|L{5.6cm}}
+    \hline
+    \textbf{N°} & \textbf{Question} & \textbf{Proposition} \\ \filetDouble
+    1 & Quels métiers et quelles régions ? & Les 8 métiers et les 2 régions du pilote \\ \hline
+    2 & Quelle technologie côté serveur ? & Python avec FastAPI, base SQLite \\ \hline
+    3 & Quelles valeurs pour les niveaux d'appariement ? & 1 ; 0,5 ; 0,25 ; 0 \\ \hline
+    4 & Quel modèle de langage utiliser ? & À choisir selon le coût et la confidentialité \\ \hline
+    5 & L'application existante peut-elle être réutilisée ? & Réponse de l'école attendue \\ \hline
+    6 & Date de rendu et critères de notation ? & Réponse de l'école attendue \\ \hline
+  \end{tabular}
+  \caption{Décisions à valider par l'équipe}
+\end{table}
+
+\sectionNonNumerotee{Conclusion}
+La valeur de TriVoie tient à une comparaison claire, réglable et sourcée. La première étape est de réunir les cinq critères pour les 8 métiers du pilote. Le comparateur peut ensuite être construit sur des données réelles, puis relié à la lecture du CV.
+
+\clearpage
+\addcontentsline{toc}{section}{Références}
+{\small\setstretch{1.05}
+\begin{thebibliography}{99}\raggedright
+  \bibitem{cdm} France Travail, \textit{Changer de métier}. \url{https://www.francetravail.fr/candidat/vos-services-en-ligne/changer-de-metier.html}
+  \bibitem{euro} Europass, \textit{Skill Gap tool}. \url{https://europass.europa.eu/en/news/find-out-which-skills-you-need-your-next-job-opportunity-new-europass-skill-gap-tool}
+  \bibitem{reskill} \textit{ReSkill}. \url{https://reskillai.fr/}
+  \bibitem{transitio} \textit{TransitioCareer}. \url{https://transitiocareer.fr/}
+  \bibitem{rome} France Travail, \textit{ROME 4.0}. \url{https://www.francetravail.org/opendata/repertoire-operationnel-des-meti.html?type=article}
+  \bibitem{bmo} France Travail, \textit{Enquête Besoins en Main-d'\OE uvre 2026}. \url{https://www.francetravail.org/opendata/enquete-besoins-en-main-doeuvre.html?type=article}
+  \bibitem{cdc} Caisse des Dépôts, \textit{Moncompteformation -- L'offre de formation}. \url{https://opendata.caissedesdepots.fr/explore/dataset/moncompteformation_catalogueformation/}
+  \bibitem{dataemploi} France Travail, \textit{Data Emploi}, fiche M1607. \url{https://dataemploi.francetravail.fr/emploi/metier/chiffres-cles/NAT/FR/M1607}
+  \bibitem{lift} HEC Paris, \textit{Indice LIFT d'exposition des métiers à l'IA}. \url{https://heclift.github.io/website/ai-trackers/metiers-exposes/}
+  \bibitem{geo} \textit{API Découpage administratif}. \url{https://geo.api.gouv.fr/decoupage-administratif}
+  \bibitem{mots} JobAlign, \textit{Mots-clés de CV par métier}. \url{https://www.data.gouv.fr/datasets/mots-cles-de-cv-par-metier}
+  \bibitem{offres} France Travail, \textit{API Offres d'emploi}. \url{https://www.data.gouv.fr/dataservices/api-offres-demploi}
+  \bibitem{fap} Dares, \textit{Nomenclature des familles professionnelles 2021}. \url{https://dares.travail-emploi.gouv.fr/sites/default/files/7ee92d53dcc3dd755c63cfe1b1bd429a/Dares_Nomenclature_FAP2021_descriptif.pdf}
+\end{thebibliography}
+Pages consultées en décembre 2026.\par}
+\end{document}

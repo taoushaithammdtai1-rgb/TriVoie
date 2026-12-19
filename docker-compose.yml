@@ -1,0 +1,34 @@
+# Base PostgreSQL de TriVoie.
+#   docker compose up -d      démarre la base (les données restent dans le volume)
+#   docker compose down       arrête la base SANS effacer les données
+# Ne jamais utiliser "docker compose down -v" : cela supprime le volume et toutes les données.
+name: trivoie
+
+services:
+  db:
+    image: postgres:18.1
+    container_name: trivoie-db
+    restart: unless-stopped
+    environment:
+      # Valeurs lues dans .env (voir .env.example). Le démarrage échoue si elles manquent.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Renseignez POSTGRES_PASSWORD dans .env}
+      TRIVOIE_DB_PASSWORD: ${TRIVOIE_DB_PASSWORD:?Renseignez TRIVOIE_DB_PASSWORD dans .env}
+    ports:
+      # Accessible uniquement depuis ce PC
+      - "127.0.0.1:5433:5432"
+    volumes:
+      # PostgreSQL 18 : le volume se monte sur /var/lib/postgresql (et non .../data)
+      - trivoie_pgdata:/var/lib/postgresql
+      # Création de l'utilisateur "trivoie" et des bases, au premier démarrage seulement
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # -h 127.0.0.1 : le serveur temporaire de l'initialisation n'écoute pas en TCP,
+      # le conteneur n'est donc déclaré prêt qu'une fois les bases créées.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U trivoie -d trivoie"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+volumes:
+  trivoie_pgdata:
