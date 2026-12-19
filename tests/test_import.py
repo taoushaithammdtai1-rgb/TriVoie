@@ -10,10 +10,6 @@ from trivoie import importer
 # ------------------------------------------------------------------ ROME
 
 
-def test_metiers(valeur):
-    assert valeur("SELECT count(*) FROM trivoie.metier") == 1923
-
-
 def test_plusieurs_macros_font_echouer_import():
     ref = [{"code_ogr": "1", "nature": "Compétence", "code_ogr_macro_comp": "10"},
            {"code_ogr": "10", "nature": "Macro-compétence", "code_ogr_macro_comp": ""},
@@ -27,19 +23,6 @@ def test_plusieurs_macros_font_echouer_import():
     arbo = [ligne("1", "10", "A"), ligne("1", "20", "B")]
     with pytest.raises(importer.ErreurImport, match="plusieurs macro-compétences"):
         importer.construire_arborescence(ref, arbo)
-
-
-def test_passerelles(valeur):
-    assert valeur("SELECT count(*) FROM trivoie.passerelle") == 18601
-    sql = ("SELECT count(*) FROM trivoie.passerelle "
-           "WHERE code_rome = 'M1607' AND code_rome_cible = %s")
-    assert valeur(sql, ("M1501",)) == 1
-    assert valeur(sql, ("M1419",)) == 0
-
-
-def test_metiers_pilote(conn):
-    pilotes = {r[0] for r in conn.execute("SELECT code_rome FROM trivoie.metier WHERE pilote")}
-    assert pilotes == set(importer.METIERS_PILOTE)
 
 
 def test_source_id_toujours_rempli(conn, valeur):

@@ -72,87 +72,38 @@ CREATE TABLE trivoie.bassin_emploi (
 );
 CREATE INDEX ON trivoie.bassin_emploi (code_region);
 
--- ================================================================ ROME (provisoire, refait à l'étape 2)
+-- ================================================================ 3.2 Métiers et compétences (ROME v63)
 CREATE TABLE trivoie.metier (
-    code_rome                     text PRIMARY KEY CHECK (code_rome ~ '^[A-N][0-9]{4}$'),
-    code_ogr                      text NOT NULL UNIQUE,
-    libelle                       text NOT NULL,
-    code_fiche_metier             text,
-    code_grand_domaine            text NOT NULL,
-    libelle_grand_domaine         text NOT NULL,
-    code_domaine_professionnel    text NOT NULL,
-    libelle_domaine_professionnel text NOT NULL,
-    code_rome_parent              text REFERENCES trivoie.metier (code_rome),
-    transition_eco                text,
-    transition_num                boolean,
-    transition_demo               boolean,
-    emploi_reglemente             boolean,
-    emploi_cadre                  boolean,
-    pilote                        boolean NOT NULL DEFAULT false,
-    source_id                     text NOT NULL REFERENCES trivoie.source
+    code_rome        text PRIMARY KEY CHECK (code_rome ~ '^[A-N][0-9]{4}$'),
+    libelle          text NOT NULL,
+    code_domaine     text NOT NULL,     -- domaine professionnel (ex. M16)
+    libelle_domaine  text NOT NULL,
+    code_rome_parent text NOT NULL REFERENCES trivoie.metier (code_rome),
+    emploi_cadre     boolean,           -- NULL si non renseigné dans le ROME
+    pilote           boolean NOT NULL DEFAULT false,
+    source_id        text NOT NULL REFERENCES trivoie.source
 );
+CREATE INDEX ON trivoie.metier (code_rome_parent);
 
-CREATE TABLE trivoie.appellation (
-    code_ogr          text PRIMARY KEY,
-    code_rome         text NOT NULL REFERENCES trivoie.metier,
-    libelle_long      text NOT NULL,
-    libelle_court     text,
-    code_rome_parent  text REFERENCES trivoie.metier (code_rome),
-    classification    text NOT NULL CHECK (classification IN ('PRINCIPALE', 'SYNONYME')),
-    origine           text,
-    transition_eco    text,
-    transition_num    boolean,
-    transition_demo   boolean,
-    emploi_reglemente boolean,
-    emploi_cadre      boolean,
-    peu_usite         boolean,
-    source_id         text NOT NULL REFERENCES trivoie.source
-);
-CREATE INDEX ON trivoie.appellation (code_rome);
-
-CREATE TABLE trivoie.arborescence_competence (
-    code_ogr_macro  text PRIMARY KEY,
-    code_macro      text NOT NULL,
-    libelle_macro   text NOT NULL,
-    code_objectif   text NOT NULL,
-    objectif        text NOT NULL,
-    code_enjeu      text NOT NULL,
-    enjeu           text NOT NULL,
-    code_domaine    text NOT NULL,
-    domaine         text NOT NULL,
-    source_id       text NOT NULL REFERENCES trivoie.source
-);
-CREATE INDEX ON trivoie.arborescence_competence (code_objectif);
-
+-- Une seule table pour les compétences et les macro-compétences (savoirs non chargés).
+-- Une compétence a exactement une macro-compétence ; une macro-compétence n'en a pas.
 CREATE TABLE trivoie.competence (
-    code_ogr              text PRIMARY KEY,
-    type                  text NOT NULL CHECK (type IN ('competence', 'savoir')),
-    nature                text,
-    libelle               text NOT NULL,
-    definition            text,
-    categorie             text,
-    sous_categorie        text,
-    code_ogr_macro        text REFERENCES trivoie.arborescence_competence,
-    code_macro            text,
-    transition_eco        boolean,
-    transition_num        boolean,
-    libelle_heterogeneite text,
-    libelle_origine       text,
-    source_id             text NOT NULL REFERENCES trivoie.source,
-    CHECK ((type = 'competence' AND nature IN ('Compétence', 'Macro-compétence'))
-        OR (type = 'savoir' AND nature IS NULL AND code_ogr_macro IS NULL)),
-    CHECK (nature IS DISTINCT FROM 'Macro-compétence' OR code_ogr_macro IS NULL)
+    code_ogr       text PRIMARY KEY,
+    libelle        text NOT NULL,
+    type           text NOT NULL CHECK (type IN ('competence', 'macro')),
+    code_ogr_macro text REFERENCES trivoie.competence (code_ogr),
+    code_objectif  text NOT NULL,
+    objectif       text NOT NULL,
+    source_id      text NOT NULL REFERENCES trivoie.source,
+    CHECK ((type = 'competence') = (code_ogr_macro IS NOT NULL))
 );
 CREATE INDEX ON trivoie.competence (code_ogr_macro);
-
-ALTER TABLE trivoie.arborescence_competence
-    ADD FOREIGN KEY (code_ogr_macro) REFERENCES trivoie.competence (code_ogr)
-    DEFERRABLE INITIALLY DEFERRED;
+CREATE INDEX ON trivoie.competence (code_objectif);
 
 CREATE TABLE trivoie.metier_competence (
     code_rome  text    NOT NULL REFERENCES trivoie.metier,
     code_ogr   text    NOT NULL REFERENCES trivoie.competence,
-    principale boolean NOT NULL,
+    principale boolean NOT NULL,       -- vrai si coeur_metier = 'Principale'
     source_id  text    NOT NULL REFERENCES trivoie.source,
     PRIMARY KEY (code_rome, code_ogr)
 );
@@ -161,30 +112,18 @@ CREATE INDEX ON trivoie.metier_competence (code_ogr);
 CREATE TABLE trivoie.passerelle (
     code_rome       text    NOT NULL REFERENCES trivoie.metier,
     code_rome_cible text    NOT NULL REFERENCES trivoie.metier (code_rome),
-    numero_ordre    integer NOT NULL CHECK (numero_ordre > 0),
+    ordre           integer NOT NULL CHECK (ordre BETWEEN 1 AND 20),
     source_id       text    NOT NULL REFERENCES trivoie.source,
     PRIMARY KEY (code_rome, code_rome_cible),
     CHECK (code_rome <> code_rome_cible)
 );
 CREATE INDEX ON trivoie.passerelle (code_rome_cible);
 
-CREATE TABLE trivoie.metier_formacode (
-    code_rome          text NOT NULL REFERENCES trivoie.metier,
-    code_formacode     text NOT NULL,
-    libelle_formacode  text NOT NULL,
-    code_ogr_rome_v62  text,
-    libelle_rome_v62   text,
-    source_id          text NOT NULL REFERENCES trivoie.source,
-    PRIMARY KEY (code_rome, code_formacode)
-);
-
+-- Éléments d'un métier avec leur macro-compétence et leur objectif.
+-- Une macro-compétence est sa propre macro.
 CREATE VIEW trivoie.v_element_metier AS
-SELECT mc.code_rome, mc.code_ogr, mc.principale, c.type, c.nature,
-       COALESCE(c.code_ogr_macro,
-                CASE WHEN c.nature = 'Macro-compétence' THEN c.code_ogr END) AS code_ogr_macro,
-       a.code_objectif
+SELECT mc.code_rome, mc.code_ogr, mc.principale, c.type,
+       COALESCE(c.code_ogr_macro, c.code_ogr) AS code_ogr_macro,
+       c.code_objectif
 FROM trivoie.metier_competence mc
-JOIN trivoie.competence c USING (code_ogr)
-LEFT JOIN trivoie.arborescence_competence a
-       ON a.code_ogr_macro = COALESCE(c.code_ogr_macro,
-                CASE WHEN c.nature = 'Macro-compétence' THEN c.code_ogr END);
+JOIN trivoie.competence c USING (code_ogr);

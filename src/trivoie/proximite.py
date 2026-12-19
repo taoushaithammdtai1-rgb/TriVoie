@@ -2,7 +2,8 @@
 
     python src/trivoie/proximite.py [M1607]
 
-Pour chaque compétence du métier cible (macro-compétences comprises, savoirs exclus) :
+Pour chaque compétence du métier cible (macro-compétences comprises ; les savoirs
+ne sont pas chargés dans la base) :
 poids 2 si principale, 1 sinon ; valeur 1 si le même code existe dans le métier
 source, 0,5 si une macro-compétence est commune, 0,25 si un objectif est commun,
 0 sinon. Proximité = 100 x somme(poids x valeur) / somme(poids).
@@ -45,13 +46,11 @@ def _elements(conn, code_rome):
 def proximite(conn, source, cible):
     src = _elements(conn, source)
     codes = {e[0] for e in src}
-    macros = {e[3] for e in src if e[2] == "competence" and e[3]}
-    objectifs = {e[4] for e in src if e[2] == "competence" and e[4]}
+    macros = {e[3] for e in src if e[3]}
+    objectifs = {e[4] for e in src if e[4]}
     num = den = 0.0
     compte = {"acquise": 0, "proche": 0, "a_developper": 0}
-    for code, principale, type_, macro, objectif in _elements(conn, cible):
-        if type_ != "competence":
-            continue
+    for code, principale, _type, macro, objectif in _elements(conn, cible):
         poids = 2 if principale else 1
         if code in codes:
             niveau, cat = "acquise", "acquise"

@@ -291,7 +291,7 @@ def source_bmo(chemin, annee):
                   version=str(annee), url=URL_BMO)
 
 
-# ------------------------------------------------------------------ ROME (provisoire)
+# ------------------------------------------------------------------ ROME v63
 class ArchiveRome:
     def __init__(self, chemin):
         self.chemin = Path(chemin)
@@ -376,35 +376,28 @@ def construire_arborescence(ref_competences, arborescence):
 
 
 def lire_rome(chemin, journal):
+    """Métiers, compétences (macro comprises), liens métier-compétence, passerelles.
+    Les savoirs et les contextes de travail ne sont pas chargés : ils n'entrent pas
+    dans le score. Ils sont comptés dans le journal comme lignes écartées."""
     a = ArchiveRome(chemin)
     version, publication = a.version()
     src = "rome"
-    rome = a.table("referentiel_code_rome", ["code_rome", "code_fiche_metier", "code_ogr",
-                   "libelle_rome", "transition_eco", "transition_num", "transition_demo",
-                   "emploi_reglemente", "emploi_cadre", "code_rome_parent"])
+    rome = a.table("referentiel_code_rome", ["code_rome", "libelle_rome", "emploi_cadre",
+                                             "code_rome_parent"])
     domaines = {r["code_rome"]: r for r in a.table("cr_gd_dp", [
-        "code_rome", "code_grand_domaine", "libelle_grand_domaine",
-        "code_domaine_professionel", "libelle_domaine_professionel"])}
-    appellations = a.table("referentiel_appellation", ["code_ogr", "libelle_appellation_long",
-                           "libelle_appellation_court", "code_rome", "transition_eco",
-                           "transition_num", "transition_demo", "emploi_reglemente",
-                           "emploi_cadre", "classification", "origine", "code_rome_parent",
-                           "peu_usite"])
+        "code_rome", "code_domaine_professionel", "libelle_domaine_professionel"])}
     competences = a.table("referentiel_competence", ["code_ogr", "nature", "libelle_competence",
-                          "definition", "code_ogr_macro_comp", "code_macro_comp", "cat_comp",
-                          "sous_cat_comp", "transition_eco", "transition_num",
-                          "libelle_heterogeneite", "libelle_origine"])
-    savoirs = a.table("referentiel_savoir", ["code_ogr_savoir", "libelle_savoir",
-                      "categorie_savoir", "sous_categorie_savoir", "transition_eco",
-                      "transition_num"])
+                                                     "code_ogr_macro_comp"])
+    savoirs = {r["code_ogr_savoir"] for r in a.table("referentiel_savoir", ["code_ogr_savoir"])}
     arbo = a.table("arborescence_competences", ["code_domaine_competence", "domaine_competence",
                    "code_enjeu", "enjeu", "code_objectif", "objectif", "code_macro_competence",
                    "code_ogr_macro_competence", "libelle_macro_competence",
                    "code_ogr_competence", "libelle_competence"])
-    contextes = a.table("referentiel_contexte_travail", ["code_ogr"])
+    contextes = {r["code_ogr"] for r in a.table("referentiel_contexte_travail", ["code_ogr"])}
     coherence = a.table("coherence_item", ["code_rome", "code_ogr", "coeur_metier"])
     mobilite = a.table("rubrique_mobilite", ["code_rome", "code_rome_cible", "numero_ordre"])
 
+    # métiers
     codes = {r["code_rome"] for r in rome}
     if len(codes) != len(rome):
         raise ErreurImport("referentiel_code_rome : codes ROME en double")
@@ -416,58 +409,41 @@ def lire_rome(chemin, journal):
         d = domaines.get(r["code_rome"])
         if d is None:
             raise ErreurImport(f"{r['code_rome']} : domaine professionnel introuvable (cr_gd_dp)")
-        metiers.append((r["code_rome"], r["code_ogr"], r["libelle_rome"],
-                        texte(r["code_fiche_metier"]), d["code_grand_domaine"],
-                        d["libelle_grand_domaine"], d["code_domaine_professionel"],
-                        d["libelle_domaine_professionel"], texte(r["code_rome_parent"]),
-                        texte(r["transition_eco"]),
-                        bool_on(r["transition_num"], "transition_num"),
-                        bool_on(r["transition_demo"], "transition_demo"),
-                        bool_on(r["emploi_reglemente"], "emploi_reglemente"),
+        if r["code_rome_parent"] not in codes:
+            raise ErreurImport(f"{r['code_rome']} : fiche parente absente "
+                               f"{r['code_rome_parent']!r}")
+        metiers.append((r["code_rome"], r["libelle_rome"], d["code_domaine_professionel"],
+                        d["libelle_domaine_professionel"], r["code_rome_parent"],
                         bool_on(r["emploi_cadre"], "emploi_cadre"),
                         r["code_rome"] in METIERS_PILOTE, src))
     journal.append(Etape("metier", src, len(rome), len(metiers)))
 
-    app = [(r["code_ogr"], r["code_rome"], r["libelle_appellation_long"],
-            texte(r["libelle_appellation_court"]), texte(r["code_rome_parent"]),
-            r["classification"], texte(r["origine"]), texte(r["transition_eco"]),
-            bool_on(r["transition_num"], "transition_num"),
-            bool_on(r["transition_demo"], "transition_demo"),
-            bool_on(r["emploi_reglemente"], "emploi_reglemente"),
-            bool_on(r["emploi_cadre"], "emploi_cadre"),
-            bool_on(r["peu_usite"], "peu_usite"), src) for r in appellations]
-    journal.append(Etape("appellation", src, len(appellations), len(app)))
-
+    # compétences et macro-compétences, avec leur objectif
     macros, macro_de = construire_arborescence(competences, arbo)
-    arbo_lignes = [(m, *info, src) for m, info in macros.items()]
-    journal.append(Etape("arborescence_competence", src, len(arbo), len(arbo_lignes), 0,
-                         f"{len(arbo)} lignes regroupées en {len(arbo_lignes)} macro-compétences"))
-
     elements = []
     for r in competences:
-        if r["nature"] not in ("Compétence", "Macro-compétence"):
+        if r["nature"] == "Macro-compétence":
+            info = macros.get(r["code_ogr"])
+            if info is None:
+                raise ErreurImport(f"Macro-compétence {r['code_ogr']} absente de l'arborescence")
+            elements.append((r["code_ogr"], r["libelle_competence"], "macro", None,
+                             info[2], info[3], src))
+        elif r["nature"] == "Compétence":
+            m = macro_de.get(r["code_ogr"])
+            if m is None:
+                raise ErreurImport(f"Compétence {r['code_ogr']} sans macro-compétence")
+            elements.append((r["code_ogr"], r["libelle_competence"], "competence", m,
+                             macros[m][2], macros[m][3], src))
+        else:
             raise ErreurImport(f"Compétence {r['code_ogr']} : nature inattendue {r['nature']!r}")
-        elements.append((r["code_ogr"], "competence", r["nature"], r["libelle_competence"],
-                         texte(r["definition"]), texte(r["cat_comp"]), texte(r["sous_cat_comp"]),
-                         macro_de.get(r["code_ogr"]), texte(r["code_macro_comp"]),
-                         bool_on(r["transition_eco"], "transition_eco"),
-                         bool_on(r["transition_num"], "transition_num"),
-                         texte(r["libelle_heterogeneite"]), texte(r["libelle_origine"]), src))
-    journal.append(Etape("competence (type competence)", src, len(competences),
-                         len(competences)))
-    for r in savoirs:
-        elements.append((r["code_ogr_savoir"], "savoir", None, r["libelle_savoir"], None,
-                         texte(r["categorie_savoir"]), texte(r["sous_categorie_savoir"]),
-                         None, None, bool_on(r["transition_eco"], "transition_eco"),
-                         bool_on(r["transition_num"], "transition_num"), None, None, src))
-    journal.append(Etape("competence (type savoir)", src, len(savoirs), len(savoirs)))
-    codes_elements = [e[0] for e in elements]
-    if len(set(codes_elements)) != len(codes_elements):
-        raise ErreurImport("Un même code OGR est à la fois compétence et savoir (ou en double)")
+    nb_macro = sum(1 for e in elements if e[2] == "macro")
+    journal.append(Etape("competence", src, len(competences), len(elements), 0,
+                         f"dont {nb_macro} macro-compétences ; savoirs non chargés "
+                         f"({len(savoirs)}) : hors du score"))
 
-    connus = set(codes_elements)
-    codes_contextes = {r["code_ogr"] for r in contextes}
-    liens, ecartes, inconnus = [], 0, []
+    # liens métier -> compétence
+    connus = {e[0] for e in elements}
+    liens, nb_savoirs, nb_contextes, inconnus = [], 0, 0, []
     for r in coherence:
         if r["coeur_metier"] not in ("Principale", ""):
             raise ErreurImport(f"coherence_item : coeur_metier inattendu {r['coeur_metier']!r}")
@@ -475,15 +451,19 @@ def lire_rome(chemin, journal):
             raise ErreurImport(f"coherence_item : métier inconnu {r['code_rome']}")
         if r["code_ogr"] in connus:
             liens.append((r["code_rome"], r["code_ogr"], r["coeur_metier"] == "Principale", src))
-        elif r["code_ogr"] in codes_contextes:
-            ecartes += 1
+        elif r["code_ogr"] in savoirs:
+            nb_savoirs += 1
+        elif r["code_ogr"] in contextes:
+            nb_contextes += 1
         else:
             inconnus.append(r["code_ogr"])
     if inconnus:
         raise ErreurImport(f"coherence_item : {len(inconnus)} code(s) OGR de nature inconnue, "
                            f"par exemple {inconnus[:5]}")
     journal.append(Etape("metier_competence", src, len(coherence), len(liens),
-                         ecartes, "contextes de travail : hors du modèle"))
+                         nb_savoirs + nb_contextes,
+                         f"savoirs ({nb_savoirs}) et contextes de travail ({nb_contextes}) : "
+                         "hors du score"))
 
     passerelles = []
     for r in mobilite:
@@ -496,8 +476,7 @@ def lire_rome(chemin, journal):
     source = Source(src, "ROME 4.0, fichiers CSV", "France Travail", relatif(chemin),
                     version=version, date_publication=publication, date_telechargement=dt,
                     licence=LICENCE_ROME, url=URL_ROME)
-    return source, {"metier": metiers, "appellation": app,
-                    "arborescence_competence": arbo_lignes, "competence": elements,
+    return source, {"metier": metiers, "competence": elements,
                     "metier_competence": liens, "passerelle": passerelles}, codes
 
 
@@ -549,31 +528,17 @@ COLONNES = {
     "commune": ["code_commune", "libelle", "code_departement", "codes_postaux", "population",
                 "source_id"],
     "bassin_emploi": ["code_bassin", "libelle", "code_region", "millesime", "source_id"],
-    "metier": ["code_rome", "code_ogr", "libelle", "code_fiche_metier", "code_grand_domaine",
-               "libelle_grand_domaine", "code_domaine_professionnel",
-               "libelle_domaine_professionnel", "code_rome_parent", "transition_eco",
-               "transition_num", "transition_demo", "emploi_reglemente", "emploi_cadre",
-               "pilote", "source_id"],
-    "appellation": ["code_ogr", "code_rome", "libelle_long", "libelle_court", "code_rome_parent",
-                    "classification", "origine", "transition_eco", "transition_num",
-                    "transition_demo", "emploi_reglemente", "emploi_cadre", "peu_usite",
-                    "source_id"],
-    "arborescence_competence": ["code_ogr_macro", "code_macro", "libelle_macro", "code_objectif",
-                                "objectif", "code_enjeu", "enjeu", "code_domaine", "domaine",
-                                "source_id"],
-    "competence": ["code_ogr", "type", "nature", "libelle", "definition", "categorie",
-                   "sous_categorie", "code_ogr_macro", "code_macro", "transition_eco",
-                   "transition_num", "libelle_heterogeneite", "libelle_origine", "source_id"],
+    "metier": ["code_rome", "libelle", "code_domaine", "libelle_domaine", "code_rome_parent",
+               "emploi_cadre", "pilote", "source_id"],
+    "competence": ["code_ogr", "libelle", "type", "code_ogr_macro", "code_objectif", "objectif",
+                   "source_id"],
     "metier_competence": ["code_rome", "code_ogr", "principale", "source_id"],
-    "passerelle": ["code_rome", "code_rome_cible", "numero_ordre", "source_id"],
-    "metier_formacode": ["code_rome", "code_formacode", "libelle_formacode",
-                         "code_ogr_rome_v62", "libelle_rome_v62", "source_id"],
+    "passerelle": ["code_rome", "code_rome_cible", "ordre", "source_id"],
     "journal_import": ["etape", "source_id", "lignes_lues", "lignes_chargees",
                        "lignes_ecartees", "raison"],
 }
 ORDRE = ["source", "region", "departement", "commune", "bassin_emploi",
-         "metier", "appellation", "arborescence_competence", "competence",
-         "metier_competence", "passerelle", "metier_formacode", "journal_import"]
+         "metier", "competence", "metier_competence", "passerelle", "journal_import"]
 
 
 def copier(cur, table, lignes):
@@ -602,9 +567,6 @@ def lire_tout(chemins):
     src_rome, rome, codes = lire_rome(chemins["rome"], journal)
     sources.append(src_rome)
     tables.update(rome)
-    src_fc, formacode = lire_formacode(chemins["opendata"], codes, journal)
-    sources.append(src_fc)
-    tables["metier_formacode"] = formacode
 
     tables["source"] = [s.ligne() for s in sources]
     return tables, journal
