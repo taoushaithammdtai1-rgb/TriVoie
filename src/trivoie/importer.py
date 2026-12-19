@@ -1,20 +1,21 @@
-"""Import des données publiques dans PostgreSQL (schéma "trivoie").
+"""Import des données publiques dans PostgreSQL (schéma "trivoie"), version simple.
 
     python src/trivoie/importer.py
 
-Lit DATABASE_URL dans .env, puis reconstruit entièrement le schéma "trivoie"
-dans une seule transaction : en cas d'erreur, la base reste telle qu'avant.
-Relançable sans doublons. Ne touche à rien en dehors du schéma "trivoie".
+Lit DATABASE_URL dans .env (ou dans l'environnement), puis reconstruit entièrement
+le schéma "trivoie" dans une seule transaction : en cas d'erreur, la base reste
+telle qu'avant. Relançable sans doublons. Ne touche à rien en dehors de "trivoie".
+Référence : docs/conception_base_de_donnees.md.
 """
 import csv
 import io
+import json
 import re
 import sys
 import zipfile
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 if __package__ in (None, ""):  # lancement direct : python src/trivoie/importer.py
@@ -32,20 +33,19 @@ MANUEL = RACINE / "data" / "manuel"
 DOSSIERS_EXCLUS = {"doublons", "hors_perimetre"}
 
 METIERS_PILOTE = ["M1607", "M1608", "M1609", "M1501", "M1502", "M1419", "M1405", "M1811"]
-REGIONS_PILOTE = ["11", "84"]
 
 FICHIERS = {
     "rome": "RefRomeCsv.zip",
     "bmo": "Base-open-data-BMO-2026.xlsx",
     "opendata": "OpenData_FranceTravail.zip",
-    "salaires": "salaires.csv",
-    "metier_fap": "metier_fap.csv",
+    "geo_regions": "regions.json",
+    "geo_departements": "departements.json",
+    "geo_communes": "communes.json",
 }
 
 LICENCE_ROME = "Licence Ouverte, conditions propres au ROME (France Travail)"
 URL_ROME = "https://www.francetravail.org/opendata/repertoire-operationnel-des-meti.html?type=article"
 URL_BMO = "https://www.francetravail.org/opendata/enquete-besoins-en-main-doeuvre.html?type=article"
-URL_DATAEMPLOI = "https://dataemploi.francetravail.fr/emploi/metier/chiffres-cles/NAT/FR/M1607"
 
 BMO_COLONNES = ["annee", "Code métier BMO", "Nom métier BMO", "Famille_met", "Lbl_fam_met",
                 "REG", "NOM_REG", "Dept", "NomDept", "BE26", "NOMBE26", "clpe",
@@ -53,10 +53,6 @@ BMO_COLONNES = ["annee", "Code métier BMO", "Nom métier BMO", "Famille_met", "
 BMO_FEUILLE = "BMO_2026_open_data"
 FORMACODE_COLONNES = ["Code ROME 26M10 V62", "Libellé fiche ROME 26M10 V62",
                       "Code OGR ROME 26M10 V62", "Code FORMACODE V14", "Libellé FORMACODE V14"]
-SALAIRES_COLONNES = ["code_rome", "metier", "territoire", "salaire_min", "salaire_max",
-                     "salaire_median", "periode", "url", "date_consultation"]
-METIER_FAP_COLONNES = ["code_rome", "libelle_rome", "code_fap", "libelle_fap",
-                       "statut", "justification"]
 
 
 class ErreurImport(RuntimeError):
@@ -66,11 +62,29 @@ class ErreurImport(RuntimeError):
 @dataclass
 class Etape:
     etape: str
-    fichier: str
+    source_id: str
     lues: int
     chargees: int
     ecartees: int = 0
     raison: str = ""
+
+
+@dataclass
+class Source:
+    source_id: str
+    nom: str
+    producteur: str
+    fichier: str
+    version: str = None
+    date_publication: date = None
+    date_telechargement: date = None
+    licence: str = None          # renseignée seulement si vérifiée dans un fichier
+    url: str = None
+
+    def ligne(self):
+        statut = "verifiee" if self.licence else "a_confirmer"
+        return (self.source_id, self.nom, self.producteur, self.version, self.date_publication,
+                self.date_telechargement, self.licence, statut, self.url, self.fichier)
 
 
 # ------------------------------------------------------------------ utilitaires
@@ -89,15 +103,42 @@ def trouver(nom):
 
 
 def localiser(fichiers=None):
-    chemins = {"salaires": MANUEL / FICHIERS["salaires"],
-               "metier_fap": MANUEL / FICHIERS["metier_fap"]}
-    for cle in ("rome", "bmo", "opendata"):
-        chemins[cle] = trouver(FICHIERS[cle])
+    chemins = {cle: trouver(nom) for cle, nom in FICHIERS.items()}
     chemins.update(fichiers or {})
     for cle, p in chemins.items():
         if not Path(p).is_file():
             raise ErreurImport(f"Fichier introuvable pour {cle} : {p}")
     return chemins
+
+
+def relatif(p):
+    p = Path(p).resolve()
+    try:
+        return p.relative_to(RACINE).as_posix()
+    except ValueError:
+        return p.name
+
+
+def telechargements():
+    """data/raw/telechargements.txt : date, chemin relatif à data/raw, URL (séparés par tab)."""
+    chemin = RAW / "telechargements.txt"
+    infos = {}
+    if chemin.is_file():
+        for ligne in chemin.read_text(encoding="utf-8").splitlines():
+            morceaux = ligne.split("\t")
+            if len(morceaux) == 3:
+                infos[morceaux[1]] = (date.fromisoformat(morceaux[0]), morceaux[2])
+    return infos
+
+
+def info_telechargement(chemin):
+    """(date, url) du journal de téléchargement pour ce fichier, sinon (None, None)."""
+    p = Path(chemin).resolve()
+    try:
+        cle = p.relative_to(RAW.resolve()).as_posix()
+    except ValueError:
+        return None, None
+    return telechargements().get(cle, (None, None))
 
 
 def texte(v):
@@ -127,15 +168,130 @@ def verifier_colonnes(trouvees, attendues, ou):
         raise ErreurImport(f"{ou} : colonnes manquantes {manquantes}")
 
 
-def lire_csv_manuel(chemin, colonnes):
-    with open(chemin, encoding="utf-8-sig", newline="") as f:
-        lecteur = csv.DictReader(f)
-        if list(lecteur.fieldnames or []) != colonnes:
-            raise ErreurImport(f"{chemin.name} : colonnes {lecteur.fieldnames}, attendu {colonnes}")
-        return list(lecteur)
+def feuille_excel(source, nom_feuille=None):
+    """Lecture fiable des Excel France Travail et Dares : lecture seule, valeurs calculées,
+    puis reset_dimensions() (les dimensions déclarées dans ces fichiers sont fausses)."""
+    wb = openpyxl.load_workbook(source, read_only=True, data_only=True)
+    if nom_feuille is None:
+        if len(wb.sheetnames) != 1:
+            raise ErreurImport(f"feuilles inattendues {wb.sheetnames}")
+        nom_feuille = wb.sheetnames[0]
+    if nom_feuille not in wb.sheetnames:
+        raise ErreurImport(f"feuille {nom_feuille} absente ({wb.sheetnames})")
+    ws = wb[nom_feuille]
+    ws.reset_dimensions()
+    return wb, ws
 
 
-# ------------------------------------------------------------------ ROME
+# ------------------------------------------------------------------ API Géo
+def lire_json(chemin, champs):
+    try:
+        donnees = json.loads(Path(chemin).read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise ErreurImport(f"{Path(chemin).name} : JSON illisible ({e})") from None
+    if not isinstance(donnees, list):
+        raise ErreurImport(f"{Path(chemin).name} : une liste est attendue")
+    for d in donnees:
+        manquants = [c for c in champs if c not in d]
+        if manquants:
+            raise ErreurImport(f"{Path(chemin).name} : champs {manquants} absents dans {d}")
+    return donnees
+
+
+def lire_geo(chemins, journal):
+    src = "geo"
+    regions = lire_json(chemins["geo_regions"], ["code", "nom"])
+    deps = lire_json(chemins["geo_departements"], ["code", "nom", "codeRegion"])
+    communes = lire_json(chemins["geo_communes"], ["code", "nom", "codeDepartement",
+                                                    "codeRegion"])
+    lignes_reg = [(r["code"], r["nom"], src) for r in regions]
+    region_de_dep = {d["code"]: d["codeRegion"] for d in deps}
+    codes_reg = {r["code"] for r in regions}
+    inconnues = sorted({d["codeRegion"] for d in deps} - codes_reg)
+    if inconnues:
+        raise ErreurImport(f"departements.json : régions inconnues {inconnues}")
+    lignes_dep = [(d["code"], d["nom"], d["codeRegion"], src) for d in deps]
+
+    lignes_com, sans_pop, hors_dep = [], 0, defaultdict(int)
+    for c in communes:
+        dep = c["codeDepartement"]
+        if dep not in region_de_dep:
+            # Collectivités d'outre-mer (975, 977, 978, 984, 986 à 989) : ni département
+            # ni région dans l'API Géo. Écartées et comptées, jamais rattachées au hasard.
+            if dep == c["codeRegion"] and dep[:2] in ("97", "98"):
+                hors_dep[dep] += 1
+                continue
+            raise ErreurImport(f"communes.json : {c['code']} dans un département inconnu {dep}")
+        if region_de_dep[dep] != c["codeRegion"]:
+            raise ErreurImport(f"communes.json : {c['code']} région {c['codeRegion']} "
+                               f"différente de celle du département {dep}")
+        pop = c.get("population")
+        if pop is None:
+            sans_pop += 1
+        elif not isinstance(pop, int) or pop < 0:
+            raise ErreurImport(f"communes.json : population illisible pour {c['code']}")
+        lignes_com.append((c["code"], c["nom"], dep, list(c.get("codesPostaux") or []), pop,
+                           src))
+    journal.append(Etape("region", src, len(regions), len(lignes_reg)))
+    journal.append(Etape("departement", src, len(deps), len(lignes_dep)))
+    raisons = []
+    if hors_dep:
+        raisons.append(f"{sum(hors_dep.values())} commune(s) de collectivités d'outre-mer "
+                       f"sans département ni région dans l'API Géo "
+                       f"({', '.join(f'{k} : {v}' for k, v in sorted(hors_dep.items()))})")
+    if sans_pop:
+        raisons.append(f"population absente pour {sans_pop} commune(s) : NULL")
+    journal.append(Etape("commune", src, len(communes), len(lignes_com),
+                         sum(hors_dep.values()), " ; ".join(raisons)))
+    dt, _ = info_telechargement(chemins["geo_communes"])
+    source = Source(src, "Découpage administratif (régions, départements, communes)",
+                    "Etalab, API Géo (geo.api.gouv.fr)", relatif(Path(chemins["geo_communes"]).parent),
+                    date_telechargement=dt, url="https://geo.api.gouv.fr/")
+    return source, {"region": lignes_reg, "departement": lignes_dep, "commune": lignes_com}
+
+
+# ------------------------------------------------------------------ BMO
+def lire_bmo_brut(chemin):
+    """Toutes les lignes du BMO, contrôlées sur l'entête."""
+    wb, ws = feuille_excel(chemin, BMO_FEUILLE)
+    lignes = ws.iter_rows(values_only=True)
+    entete = list(next(lignes))
+    if entete != BMO_COLONNES:
+        raise ErreurImport(f"BMO : colonnes {entete}, attendu {BMO_COLONNES}")
+    donnees = [r for r in lignes if any(v is not None for v in r)]
+    wb.close()
+    return donnees
+
+
+def lire_bassins(lignes, codes_region, codes_dep, journal):
+    src = "bmo"
+    bassins = {}
+    for r in lignes:
+        reg, dept, bassin, nom_bassin = r[5], r[7], r[9], r[10]
+        for champ, v in (("REG", reg), ("Dept", dept)):
+            if not isinstance(v, str):
+                raise ErreurImport(f"BMO {champ} : code non textuel {v!r}")
+        if reg not in codes_region:
+            raise ErreurImport(f"BMO : région {reg} absente de l'API Géo")
+        if dept not in codes_dep:
+            raise ErreurImport(f"BMO : département {dept} absent de l'API Géo")
+        cle = str(bassin)
+        if bassins.setdefault(cle, (nom_bassin, reg)) != (nom_bassin, reg):
+            raise ErreurImport(f"BMO : bassin {cle} a des libellés ou régions différents")
+    lignes_b = [(c, nom, reg, "BE26", src)
+                for c, (nom, reg) in sorted(bassins.items(), key=lambda x: int(x[0]))]
+    journal.append(Etape("bassin_emploi", src, len(lignes), len(lignes_b), 0,
+                         f"{len(lignes)} lignes BMO regroupées en {len(lignes_b)} bassins "
+                         "(BE26) ; un bassin est rattaché à sa région seulement"))
+    return lignes_b
+
+
+def source_bmo(chemin, annee):
+    return Source("bmo", "Enquête Besoins en Main-d'Œuvre", "France Travail", relatif(chemin),
+                  version=str(annee), url=URL_BMO)
+
+
+# ------------------------------------------------------------------ ROME (provisoire)
 class ArchiveRome:
     def __init__(self, chemin):
         self.chemin = Path(chemin)
@@ -249,7 +405,6 @@ def lire_rome(chemin, journal):
     coherence = a.table("coherence_item", ["code_rome", "code_ogr", "coeur_metier"])
     mobilite = a.table("rubrique_mobilite", ["code_rome", "code_rome_cible", "numero_ordre"])
 
-    # métiers
     codes = {r["code_rome"] for r in rome}
     if len(codes) != len(rome):
         raise ErreurImport("referentiel_code_rome : codes ROME en double")
@@ -271,7 +426,7 @@ def lire_rome(chemin, journal):
                         bool_on(r["emploi_reglemente"], "emploi_reglemente"),
                         bool_on(r["emploi_cadre"], "emploi_cadre"),
                         r["code_rome"] in METIERS_PILOTE, src))
-    journal.append(Etape("metier", "referentiel_code_rome", len(rome), len(metiers)))
+    journal.append(Etape("metier", src, len(rome), len(metiers)))
 
     app = [(r["code_ogr"], r["code_rome"], r["libelle_appellation_long"],
             texte(r["libelle_appellation_court"]), texte(r["code_rome_parent"]),
@@ -281,16 +436,12 @@ def lire_rome(chemin, journal):
             bool_on(r["emploi_reglemente"], "emploi_reglemente"),
             bool_on(r["emploi_cadre"], "emploi_cadre"),
             bool_on(r["peu_usite"], "peu_usite"), src) for r in appellations]
-    journal.append(Etape("appellation", "referentiel_appellation", len(appellations), len(app)))
+    journal.append(Etape("appellation", src, len(appellations), len(app)))
 
-    # arborescence, compétences et savoirs
     macros, macro_de = construire_arborescence(competences, arbo)
     arbo_lignes = [(m, *info, src) for m, info in macros.items()]
-    journal.append(Etape("arborescence_competence", "arborescence_competences", len(arbo),
-                         len(arbo_lignes), 0,
-                         f"{len(arbo)} lignes regroupées en {len(arbo_lignes)} macro-compétences ; "
-                         f"le lien compétence -> macro est porté par competence.code_ogr_macro "
-                         f"({len(macro_de)} compétences)"))
+    journal.append(Etape("arborescence_competence", src, len(arbo), len(arbo_lignes), 0,
+                         f"{len(arbo)} lignes regroupées en {len(arbo_lignes)} macro-compétences"))
 
     elements = []
     for r in competences:
@@ -302,22 +453,18 @@ def lire_rome(chemin, journal):
                          bool_on(r["transition_eco"], "transition_eco"),
                          bool_on(r["transition_num"], "transition_num"),
                          texte(r["libelle_heterogeneite"]), texte(r["libelle_origine"]), src))
-    journal.append(Etape("competence (type competence)", "referentiel_competence",
-                         len(competences), len(competences), 0,
-                         "dont macro-compétences : "
-                         f"{sum(r['nature'] == 'Macro-compétence' for r in competences)}"))
+    journal.append(Etape("competence (type competence)", src, len(competences),
+                         len(competences)))
     for r in savoirs:
         elements.append((r["code_ogr_savoir"], "savoir", None, r["libelle_savoir"], None,
                          texte(r["categorie_savoir"]), texte(r["sous_categorie_savoir"]),
                          None, None, bool_on(r["transition_eco"], "transition_eco"),
                          bool_on(r["transition_num"], "transition_num"), None, None, src))
-    journal.append(Etape("competence (type savoir)", "referentiel_savoir",
-                         len(savoirs), len(savoirs)))
+    journal.append(Etape("competence (type savoir)", src, len(savoirs), len(savoirs)))
     codes_elements = [e[0] for e in elements]
     if len(set(codes_elements)) != len(codes_elements):
         raise ErreurImport("Un même code OGR est à la fois compétence et savoir (ou en double)")
 
-    # coherence_item : compétences et savoirs gardés, contextes de travail écartés
     connus = set(codes_elements)
     codes_contextes = {r["code_ogr"] for r in contextes}
     liens, ecartes, inconnus = [], 0, []
@@ -335,36 +482,40 @@ def lire_rome(chemin, journal):
     if inconnus:
         raise ErreurImport(f"coherence_item : {len(inconnus)} code(s) OGR de nature inconnue, "
                            f"par exemple {inconnus[:5]}")
-    journal.append(Etape("metier_competence", "coherence_item", len(coherence), len(liens),
-                         ecartes, "contextes de travail (referentiel_contexte_travail) : hors du "
-                         "modèle actuel, pourront servir plus tard (horaires, déplacements)"))
+    journal.append(Etape("metier_competence", src, len(coherence), len(liens),
+                         ecartes, "contextes de travail : hors du modèle"))
 
     passerelles = []
     for r in mobilite:
         if r["code_rome"] not in codes or r["code_rome_cible"] not in codes:
             raise ErreurImport(f"rubrique_mobilite : métier inconnu dans {r}")
         passerelles.append((r["code_rome"], r["code_rome_cible"], int(r["numero_ordre"]), src))
-    journal.append(Etape("passerelle", "rubrique_mobilite", len(mobilite), len(passerelles)))
+    journal.append(Etape("passerelle", src, len(mobilite), len(passerelles)))
 
-    source = (src, "ROME 4.0, fichiers CSV (France Travail)", version, publication,
-              LICENCE_ROME, URL_ROME, Path(chemin).name, None)
-    return {"source": source, "metier": metiers, "appellation": app,
-            "arborescence_competence": arbo_lignes, "competence": elements,
-            "metier_competence": liens, "passerelle": passerelles}, codes
+    dt, _ = info_telechargement(chemin)
+    source = Source(src, "ROME 4.0, fichiers CSV", "France Travail", relatif(chemin),
+                    version=version, date_publication=publication, date_telechargement=dt,
+                    licence=LICENCE_ROME, url=URL_ROME)
+    return source, {"metier": metiers, "appellation": app,
+                    "arborescence_competence": arbo_lignes, "competence": elements,
+                    "metier_competence": liens, "passerelle": passerelles}, codes
 
 
-# ------------------------------------------------------------------ ROME - Formacode
 def lire_formacode(chemin_zip, codes_rome, journal):
     z = zipfile.ZipFile(chemin_zip)
     noms = [n for n in z.namelist() if n.startswith("ROME/") and "ref-formacode-v14-rome" in n]
     if len(noms) != 1:
         raise ErreurImport(f"{Path(chemin_zip).name} : fichier ref-formacode-v14-rome introuvable")
-    wb = openpyxl.load_workbook(io.BytesIO(z.read(noms[0])), read_only=True)
-    infos = {r[0]: r[1] for r in wb["Lisez-moi"].iter_rows(values_only=True) if r and r[0]}
+    wb = openpyxl.load_workbook(io.BytesIO(z.read(noms[0])), read_only=True, data_only=True)
+    lisez = wb["Lisez-moi"]
+    lisez.reset_dimensions()
+    infos = {r[0]: r[1] for r in lisez.iter_rows(values_only=True) if r and r[0]}
     feuilles = [f for f in wb.sheetnames if f != "Lisez-moi"]
     if len(feuilles) != 1:
         raise ErreurImport(f"{noms[0]} : feuilles inattendues {wb.sheetnames}")
-    lignes = list(wb[feuilles[0]].iter_rows(values_only=True))
+    ws = wb[feuilles[0]]
+    ws.reset_dimensions()
+    lignes = list(ws.iter_rows(values_only=True))
     if list(lignes[0]) != FORMACODE_COLONNES:
         raise ErreurImport(f"{noms[0]} : colonnes {lignes[0]}")
     src = "formacode"
@@ -380,145 +531,24 @@ def lire_formacode(chemin_zip, codes_rome, journal):
             continue
         donnees.append((code_rome, code_fc, libelle_fc,
                         None if ogr is None else str(ogr), libelle_rome, src))
-    journal.append(Etape("metier_formacode", Path(noms[0]).name, len(donnees) + hors,
+    journal.append(Etape("metier_formacode", src, len(donnees) + hors,
                          len(donnees), hors, "code ROME v62 absent de la v63" if hors else ""))
     version = f"Formacode {infos.get('Version formacode')} / {infos.get('Version ROME V4')}"
-    source = (src, "Correspondance ROME - Formacode (France Travail)", version,
-              date_fr(infos["Date de mise à disposition"], "Lisez-moi"), None, None,
-              f"{Path(chemin_zip).name} / {noms[0]}",
-              "licence à confirmer ; URL à confirmer ; table établie sur le ROME v62, "
-              "base en v63")
+    source = Source(src, "Correspondance ROME - Formacode", "France Travail",
+                    f"{relatif(chemin_zip)} / {noms[0]}", version=version,
+                    date_publication=date_fr(infos["Date de mise à disposition"], "Lisez-moi"))
     return source, donnees
-
-
-# ------------------------------------------------------------------ BMO
-def mesure(v, champ):
-    if v == "*":
-        return None, True
-    if isinstance(v, int) and v >= 0:
-        return v, False
-    if isinstance(v, str) and v.isdigit():
-        return int(v), False
-    raise ErreurImport(f"BMO {champ} : valeur inattendue {v!r}")
-
-
-def lire_bmo(chemin, journal):
-    wb = openpyxl.load_workbook(chemin, read_only=True)
-    if BMO_FEUILLE not in wb.sheetnames:
-        raise ErreurImport(f"{Path(chemin).name} : feuille {BMO_FEUILLE} absente")
-    lignes = wb[BMO_FEUILLE].iter_rows(values_only=True)
-    entete = list(next(lignes))
-    if entete != BMO_COLONNES:
-        raise ErreurImport(f"BMO : colonnes {entete}, attendu {BMO_COLONNES}")
-    src = "bmo"
-    fap, regions, departements, bassins, demande = {}, {}, {}, {}, []
-    annees = set()
-    for r in lignes:
-        (annee, code_fap, nom_fap, famille, lbl_famille, reg, nom_reg, dept, nom_dept,
-         bassin, nom_bassin, clpe, met, xmet, smet) = r
-        for champ, v in (("REG", reg), ("Dept", dept), ("Code métier BMO", code_fap)):
-            if not isinstance(v, str):
-                raise ErreurImport(f"BMO {champ} : code non textuel {v!r}")
-        bassin = str(bassin)
-        for dico, cle, val in ((fap, code_fap, (nom_fap, famille, lbl_famille)),
-                               (regions, reg, nom_reg), (departements, dept, (nom_dept, reg)),
-                               (bassins, bassin, (nom_bassin, reg))):
-            if dico.setdefault(cle, val) != val:
-                raise ErreurImport(f"BMO : {cle} a des libellés ou parents différents")
-        projets, pm = mesure(met, "met")
-        difficiles, dm = mesure(xmet, "xmet")
-        saisonniers, sm = mesure(smet, "smet")
-        annees.add(annee)
-        demande.append((int(annee), code_fap, reg, dept, bassin, texte(clpe),
-                        projets, pm, difficiles, dm, saisonniers, sm, src))
-    if len(annees) != 1:
-        raise ErreurImport(f"BMO : plusieurs années {annees}")
-    journal.append(Etape("demande_locale", Path(chemin).name, len(demande), len(demande)))
-
-    territoires = [("region", c, l, None, None, c in REGIONS_PILOTE, src)
-                   for c, l in sorted(regions.items())]
-    territoires += [("departement", c, l, "region", p, False, src)
-                    for c, (l, p) in sorted(departements.items())]
-    territoires += [("bassin", c, l, "region", p, False, src)
-                    for c, (l, p) in sorted(bassins.items(), key=lambda x: int(x[0]))]
-    journal.append(Etape("territoire", Path(chemin).name, len(territoires), len(territoires), 0,
-                         f"{len(regions)} régions, {len(departements)} départements, "
-                         f"{len(bassins)} bassins ; parent d'un bassin = sa région "
-                         "(un bassin peut couvrir plusieurs départements)"))
-    faps = [(c, n, f, lf, src) for c, (n, f, lf) in sorted(fap.items())]
-    journal.append(Etape("fap", Path(chemin).name, len(faps), len(faps)))
-    source = (src, "Enquête Besoins en Main-d'Œuvre (France Travail)", str(annees.pop()),
-              None, None, URL_BMO, Path(chemin).name,
-              "licence à confirmer ; date de publication non indiquée dans le fichier")
-    return source, faps, territoires, demande
-
-
-# ------------------------------------------------------------------ fichiers manuels
-def nombre(v, champ):
-    try:
-        return Decimal(v.replace(" ", "").replace("\xa0", "").replace(" ", "").replace(",", "."))
-    except InvalidOperation:
-        raise ErreurImport(f"salaires.csv {champ} : nombre illisible {v!r}") from None
-
-
-def lire_salaires(chemin, codes_rome, journal):
-    lignes = lire_csv_manuel(Path(chemin), SALAIRES_COLONNES)
-    src = "salaires"
-    indicateurs = []
-    for r in lignes:
-        if r["code_rome"] not in codes_rome:
-            raise ErreurImport(f"salaires.csv : code ROME inconnu {r['code_rome']!r}")
-        consult = None
-        if r["date_consultation"]:
-            try:
-                consult = date.fromisoformat(r["date_consultation"])
-            except ValueError:
-                consult = date_fr(r["date_consultation"], "salaires.csv date_consultation")
-        for type_ in ("salaire_min", "salaire_max", "salaire_median"):
-            if r[type_].strip():
-                indicateurs.append((r["code_rome"], r["territoire"] or "France", type_,
-                                    nombre(r[type_], type_), "euros bruts mensuels proposés",
-                                    texte(r["periode"]), consult, texte(r["url"]), src))
-    vides = sum(1 for r in lignes if not any(r[t].strip() for t in
-                                             ("salaire_min", "salaire_max", "salaire_median")))
-    journal.append(Etape("indicateur (salaires)", Path(chemin).name, len(lignes),
-                         len(lignes) - vides, vides,
-                         "aucune valeur saisie" if vides else ""))
-    source = (src, "Salaires proposés dans les offres (relevé manuel, Data Emploi)", None,
-              None, None, URL_DATAEMPLOI, f"data/manuel/{Path(chemin).name}",
-              "relevé à la main ; salaires bruts mensuels proposés, pas des salaires versés")
-    return source, indicateurs
-
-
-def lire_metier_fap(chemin, metiers, faps, journal):
-    lignes = lire_csv_manuel(Path(chemin), METIER_FAP_COLONNES)
-    libelle_rome = {m[0]: m[2] for m in metiers}
-    libelle_fap = {f[0]: f[1] for f in faps}
-    src = "metier_fap"
-    liens = []
-    for r in lignes:
-        if libelle_rome.get(r["code_rome"]) != r["libelle_rome"]:
-            raise ErreurImport(f"metier_fap.csv : {r['code_rome']} / libellé ROME incohérent")
-        if libelle_fap.get(r["code_fap"]) != r["libelle_fap"]:
-            raise ErreurImport(f"metier_fap.csv : {r['code_fap']} / libellé FAP incohérent")
-        if r["statut"] not in ("a_valider", "valide", "rejete"):
-            raise ErreurImport(f"metier_fap.csv : statut inattendu {r['statut']!r}")
-        if not r["justification"].strip():
-            raise ErreurImport(f"metier_fap.csv : justification vide pour {r['code_rome']}")
-        liens.append((r["code_rome"], r["code_fap"], r["statut"], r["justification"], src))
-    valides = sum(1 for l in liens if l[2] == "valide")
-    journal.append(Etape("metier_fap", Path(chemin).name, len(lignes), len(liens), 0,
-                         f"{valides} lien(s) au statut 'valide', seuls utilisés dans les calculs"))
-    source = (src, "Table de passage ROME - FAP (propositions TriVoie)", None, None, None, None,
-              f"data/manuel/{Path(chemin).name}",
-              "propositions tirées des libellés BMO, à valider avec la table FAP 2021 de la Dares")
-    return source, liens
 
 
 # ------------------------------------------------------------------ écriture
 COLONNES = {
-    "source": ["source_id", "nom", "version", "date_publication", "licence", "url", "fichier",
-               "remarque"],
+    "source": ["source_id", "nom", "producteur", "version", "date_publication",
+               "date_telechargement", "licence", "licence_statut", "url", "fichier"],
+    "region": ["code_region", "libelle", "source_id"],
+    "departement": ["code_departement", "libelle", "code_region", "source_id"],
+    "commune": ["code_commune", "libelle", "code_departement", "codes_postaux", "population",
+                "source_id"],
+    "bassin_emploi": ["code_bassin", "libelle", "code_region", "millesime", "source_id"],
     "metier": ["code_rome", "code_ogr", "libelle", "code_fiche_metier", "code_grand_domaine",
                "libelle_grand_domaine", "code_domaine_professionnel",
                "libelle_domaine_professionnel", "code_rome_parent", "transition_eco",
@@ -538,21 +568,12 @@ COLONNES = {
     "passerelle": ["code_rome", "code_rome_cible", "numero_ordre", "source_id"],
     "metier_formacode": ["code_rome", "code_formacode", "libelle_formacode",
                          "code_ogr_rome_v62", "libelle_rome_v62", "source_id"],
-    "territoire": ["niveau", "code", "libelle", "niveau_parent", "code_parent", "pilote",
-                   "source_id"],
-    "fap": ["code_fap", "libelle", "code_famille", "libelle_famille", "source_id"],
-    "metier_fap": ["code_rome", "code_fap", "statut", "justification", "source_id"],
-    "demande_locale": ["annee", "code_fap", "code_region", "code_departement", "code_bassin",
-                       "clpe", "projets", "projets_masque", "difficiles", "difficiles_masque",
-                       "saisonniers", "saisonniers_masque", "source_id"],
-    "indicateur": ["code_rome", "territoire", "type", "valeur", "unite", "periode",
-                   "date_consultation", "url", "source_id"],
-    "journal_import": ["etape", "fichier", "lignes_lues", "lignes_chargees", "lignes_ecartees",
-                       "raison"],
+    "journal_import": ["etape", "source_id", "lignes_lues", "lignes_chargees",
+                       "lignes_ecartees", "raison"],
 }
-ORDRE = ["source", "metier", "appellation", "arborescence_competence", "competence",
-         "metier_competence", "passerelle", "metier_formacode", "territoire", "fap",
-         "metier_fap", "demande_locale", "indicateur", "journal_import"]
+ORDRE = ["source", "region", "departement", "commune", "bassin_emploi",
+         "metier", "appellation", "arborescence_competence", "competence",
+         "metier_competence", "passerelle", "metier_formacode", "journal_import"]
 
 
 def copier(cur, table, lignes):
@@ -563,18 +584,29 @@ def copier(cur, table, lignes):
 
 
 def lire_tout(chemins):
-    journal = []
-    rome, codes = lire_rome(chemins["rome"], journal)
+    journal, sources, tables = [], [], {}
+
+    src_geo, geo = lire_geo(chemins, journal)
+    sources.append(src_geo)
+    tables.update(geo)
+    codes_region = {r[0] for r in geo["region"]}
+    codes_dep = {d[0] for d in geo["departement"]}
+
+    bmo = lire_bmo_brut(chemins["bmo"])
+    annees = {r[0] for r in bmo}
+    if len(annees) != 1:
+        raise ErreurImport(f"BMO : plusieurs années {annees}")
+    sources.append(source_bmo(chemins["bmo"], annees.pop()))
+    tables["bassin_emploi"] = lire_bassins(bmo, codes_region, codes_dep, journal)
+
+    src_rome, rome, codes = lire_rome(chemins["rome"], journal)
+    sources.append(src_rome)
+    tables.update(rome)
     src_fc, formacode = lire_formacode(chemins["opendata"], codes, journal)
-    src_bmo, faps, territoires, demande = lire_bmo(chemins["bmo"], journal)
-    src_sal, indicateurs = lire_salaires(chemins["salaires"], codes, journal)
-    src_fap, liens_fap = lire_metier_fap(chemins["metier_fap"], rome["metier"], faps, journal)
-    tables = {k: v for k, v in rome.items() if k != "source"}
-    tables.update({
-        "source": [rome["source"], src_fc, src_bmo, src_sal, src_fap],
-        "metier_formacode": formacode, "territoire": territoires, "fap": faps,
-        "metier_fap": liens_fap, "demande_locale": demande, "indicateur": indicateurs,
-    })
+    sources.append(src_fc)
+    tables["metier_formacode"] = formacode
+
+    tables["source"] = [s.ligne() for s in sources]
     return tables, journal
 
 
@@ -582,7 +614,7 @@ def importer(url=None, fichiers=None, afficher=True):
     """Lit et vérifie tous les fichiers, puis remplace le schéma trivoie en une transaction."""
     url = url or db.url_principale()
     tables, journal = lire_tout(localiser(fichiers))
-    tables["journal_import"] = [(e.etape, e.fichier, e.lues, e.chargees, e.ecartees,
+    tables["journal_import"] = [(e.etape, e.source_id, e.lues, e.chargees, e.ecartees,
                                  e.raison or None) for e in journal]
     schema_sql = (Path(__file__).with_name("schema.sql")).read_text(encoding="utf-8")
     with psycopg.connect(url, autocommit=True) as conn:
@@ -594,7 +626,7 @@ def importer(url=None, fichiers=None, afficher=True):
             for table in ORDRE:
                 copier(cur, table, tables[table])
         comptes = {t: conn.execute(f"SELECT count(*) FROM {SCHEMA}.{t}").fetchone()[0]
-                   for t in ORDRE + ["formation"]}
+                   for t in ORDRE}
     if afficher:
         rapport(url, journal, comptes)
     return journal, comptes
@@ -602,21 +634,13 @@ def importer(url=None, fichiers=None, afficher=True):
 
 def rapport(url, journal, comptes):
     print(f"Import terminé dans le schéma {SCHEMA} ({db.decrire(url)}).\n")
-    print(f"{'étape':32} {'lues':>8} {'chargées':>9} {'écartées':>9}  raison")
+    print(f"{'étape':32} {'source':>10} {'lues':>8} {'chargées':>9} {'écartées':>9}  raison")
     for e in journal:
-        print(f"{e.etape:32} {e.lues:>8} {e.chargees:>9} {e.ecartees:>9}  {e.raison}")
+        print(f"{e.etape:32} {e.source_id:>10} {e.lues:>8} {e.chargees:>9} {e.ecartees:>9}"
+              f"  {e.raison}")
     print("\nLignes par table :")
     for t, n in comptes.items():
         print(f"  {t:26} {n:>8}")
-    print("\nTables vides ou incomplètes :")
-    if comptes["formation"] == 0:
-        print("  - formation : vide, l'offre de formation (Caisse des Dépôts) n'est pas encore "
-              "téléchargée.")
-    if comptes["indicateur"] == 0:
-        print("  - indicateur : vide, aucun salaire saisi dans data/manuel/salaires.csv et "
-              "indice LIFT pas encore téléchargé.")
-    print("  - metier_fap : seules les lignes au statut 'valide' servent dans les calculs "
-          "(v_demande_metier_region).")
 
 
 def main():
