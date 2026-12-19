@@ -127,3 +127,37 @@ SELECT mc.code_rome, mc.code_ogr, mc.principale, c.type,
        c.code_objectif
 FROM trivoie.metier_competence mc
 JOIN trivoie.competence c USING (code_ogr);
+
+-- ================================================================ 3.3 FAP et lien ROME -> FAP
+-- Hiérarchie FAP-2021 de la Dares : 22 > 86 > 228 > 341.
+-- Un code 341 identique à son code 228 n'est stocké qu'une fois (au niveau 228).
+CREATE TABLE trivoie.fap (
+    code_fap    text    PRIMARY KEY,
+    libelle     text    NOT NULL,
+    niveau      integer NOT NULL CHECK (niveau IN (22, 86, 228, 341)),
+    code_parent text    REFERENCES trivoie.fap (code_fap),
+    source_id   text    NOT NULL REFERENCES trivoie.source,
+    CHECK ((niveau = 22) = (code_parent IS NULL))
+);
+CREATE INDEX ON trivoie.fap (code_parent);
+
+-- Lien ROME -> FAP, par qualification (data/manuel/metier_fap_v2.csv).
+-- Seuls les statuts 'confirme' et 'confirme_indirect' servent dans les calculs.
+CREATE TABLE trivoie.metier_fap (
+    code_rome     text    NOT NULL REFERENCES trivoie.metier,
+    code_fap      text    NOT NULL REFERENCES trivoie.fap,
+    qualification text    NOT NULL CHECK (qualification IN ('employe', 'technicien', 'cadre',
+                                                            'toutes')),
+    statut        text    NOT NULL CHECK (statut IN ('a_valider', 'confirme',
+                                                     'confirme_indirect', 'infirme')),
+    methode       text    NOT NULL CHECK (methode IN ('directe', 'fiche_parente')),
+    par_defaut    boolean NOT NULL DEFAULT false,
+    justification text    NOT NULL,
+    reference     text    NOT NULL,
+    source_id     text    NOT NULL REFERENCES trivoie.source,
+    PRIMARY KEY (code_rome, code_fap, qualification),
+    CHECK (NOT par_defaut OR statut IN ('confirme', 'confirme_indirect'))
+);
+CREATE INDEX ON trivoie.metier_fap (code_fap);
+-- Un seul lien par défaut par métier.
+CREATE UNIQUE INDEX metier_fap_un_par_defaut ON trivoie.metier_fap (code_rome) WHERE par_defaut;

@@ -41,6 +41,10 @@ FICHIERS = {
     "geo_regions": "regions.json",
     "geo_departements": "departements.json",
     "geo_communes": "communes.json",
+    "fap": "dares_nomenclature_fap2021.csv",
+}
+FICHIERS_MANUELS = {
+    "metier_fap": "metier_fap_v2.csv",
 }
 
 LICENCE_ROME = "Licence Ouverte, conditions propres au ROME (France Travail)"
@@ -51,6 +55,11 @@ BMO_COLONNES = ["annee", "Code métier BMO", "Nom métier BMO", "Famille_met", "
                 "REG", "NOM_REG", "Dept", "NomDept", "BE26", "NOMBE26", "clpe",
                 "met", "xmet", "smet"]
 BMO_FEUILLE = "BMO_2026_open_data"
+FAP_COLONNES = ["Code FAP 22", "Intitulé FAP 22", "Code FAP 86", "Intitulé FAP 86",
+                "Code FAP 228", "Intitulé FAP 228", "Code FAP 341", "Intitulé FAP 341"]
+METIER_FAP_COLONNES = ["code_rome", "code_fap", "qualification", "statut", "methode",
+                       "par_defaut", "justification", "reference"]
+URL_DATAGOUV_FAP = "https://www.data.gouv.fr/api/1/datasets/r/f1be98eb-0414-4648-a683-7dbed3ebaca7"
 FORMACODE_COLONNES = ["Code ROME 26M10 V62", "Libellé fiche ROME 26M10 V62",
                       "Code OGR ROME 26M10 V62", "Code FORMACODE V14", "Libellé FORMACODE V14"]
 
@@ -104,6 +113,7 @@ def trouver(nom):
 
 def localiser(fichiers=None):
     chemins = {cle: trouver(nom) for cle, nom in FICHIERS.items()}
+    chemins.update({cle: MANUEL / nom for cle, nom in FICHIERS_MANUELS.items()})
     chemins.update(fichiers or {})
     for cle, p in chemins.items():
         if not Path(p).is_file():
@@ -289,6 +299,87 @@ def lire_bassins(lignes, codes_region, codes_dep, journal):
 def source_bmo(chemin, annee):
     return Source("bmo", "Enquête Besoins en Main-d'Œuvre", "France Travail", relatif(chemin),
                   version=str(annee), url=URL_BMO)
+
+
+# ------------------------------------------------------------------ FAP-2021
+def lire_csv(chemin, colonnes, delimiteur=",", exact=True):
+    """CSV en UTF-8 (BOM accepté). Colonnes contrôlées : toutes, dans l'ordre si exact."""
+    with open(chemin, encoding="utf-8-sig", newline="") as f:
+        lecteur = csv.DictReader(f, delimiter=delimiteur)
+        trouvees = list(lecteur.fieldnames or [])
+        if exact and trouvees != colonnes:
+            raise ErreurImport(f"{Path(chemin).name} : colonnes {trouvees}, attendu {colonnes}")
+        verifier_colonnes(trouvees, colonnes, Path(chemin).name)
+        return list(lecteur)
+
+
+def lire_fap(chemin, journal):
+    """Nomenclature FAP-2021 : une ligne par code 341, avec ses parents 228, 86 et 22."""
+    src = "fap"
+    lignes = lire_csv(chemin, FAP_COLONNES, ";")
+    faps = {}
+
+    def ajouter(code, libelle, niveau, parent):
+        if not code or not libelle:
+            raise ErreurImport(f"{Path(chemin).name} : code ou libellé vide au niveau {niveau}")
+        if faps.setdefault(code, (libelle, niveau, parent)) != (libelle, niveau, parent):
+            raise ErreurImport(f"FAP {code} : libellé, niveau ou parent incohérent")
+
+    for r in lignes:
+        c22, c86, c228, c341 = (r["Code FAP 22"], r["Code FAP 86"], r["Code FAP 228"],
+                                r["Code FAP 341"])
+        ajouter(c22, r["Intitulé FAP 22"], 22, None)
+        ajouter(c86, r["Intitulé FAP 86"], 86, c22)
+        ajouter(c228, r["Intitulé FAP 228"], 228, c86)
+        if c341 != c228:      # famille non subdivisée : le code 341 est le code 228
+            ajouter(c341, r["Intitulé FAP 341"], 341, c228)
+    par_niveau = defaultdict(int)
+    for _, niveau, _ in faps.values():
+        par_niveau[niveau] += 1
+    identiques = sum(1 for r in lignes if r["Code FAP 341"] == r["Code FAP 228"])
+    donnees = [(c, lib, niv, par, src) for c, (lib, niv, par) in sorted(faps.items())]
+    journal.append(Etape("fap", src, len(lignes), len(lignes), 0,
+                         f"{len(donnees)} codes : " + ", ".join(
+                             f"{par_niveau[n]} au niveau {n}" for n in (22, 86, 228, 341)) +
+                         f" ; {identiques} codes 341 identiques à leur code 228, stockés une fois"))
+    dt, url = info_telechargement(chemin)
+    source = Source(src, "Nomenclature des familles professionnelles FAP-2021", "Dares",
+                    relatif(chemin), version="FAP-2021", date_telechargement=dt,
+                    url=url or URL_DATAGOUV_FAP)
+    return source, donnees
+
+
+def lire_metier_fap(chemin, codes_rome, faps, journal):
+    """Liens ROME -> FAP validés à la main (data/manuel/metier_fap_v2.csv)."""
+    src = "metier_fap"
+    lignes = lire_csv(chemin, METIER_FAP_COLONNES)
+    niveau = {f[0]: f[2] for f in faps}
+    liens = []
+    for i, r in enumerate(lignes, start=2):
+        ou = f"{Path(chemin).name} ligne {i}"
+        if r["code_rome"] not in codes_rome:
+            raise ErreurImport(f"{ou} : code ROME inconnu {r['code_rome']!r}")
+        if r["code_fap"] not in niveau:
+            raise ErreurImport(f"{ou} : code FAP inconnu {r['code_fap']!r}")
+        if niveau[r["code_fap"]] != 228:
+            raise ErreurImport(f"{ou} : {r['code_fap']} n'est pas au niveau 228 (celui du BMO)")
+        if r["par_defaut"] not in ("oui", "non"):
+            raise ErreurImport(f"{ou} : par_defaut vaut {r['par_defaut']!r} (attendu oui ou non)")
+        for champ in ("justification", "reference"):
+            if not r[champ].strip():
+                raise ErreurImport(f"{ou} : {champ} vide")
+        liens.append((r["code_rome"], r["code_fap"], r["qualification"], r["statut"],
+                      r["methode"], r["par_defaut"] == "oui", r["justification"],
+                      r["reference"], src))
+    statuts = defaultdict(int)
+    for l in liens:
+        statuts[l[3]] += 1
+    journal.append(Etape("metier_fap", src, len(lignes), len(liens), 0,
+                         ", ".join(f"{n} {s}" for s, n in sorted(statuts.items())) +
+                         " ; seuls confirme et confirme_indirect servent dans les calculs"))
+    source = Source(src, "Table de passage ROME -> FAP-2021 (TriVoie, d'après le descriptif "
+                    "FAP-2021 de la Dares, v20260330)", "TriVoie", relatif(chemin))
+    return source, liens
 
 
 # ------------------------------------------------------------------ ROME v63
@@ -534,11 +625,15 @@ COLONNES = {
                    "source_id"],
     "metier_competence": ["code_rome", "code_ogr", "principale", "source_id"],
     "passerelle": ["code_rome", "code_rome_cible", "ordre", "source_id"],
+    "fap": ["code_fap", "libelle", "niveau", "code_parent", "source_id"],
+    "metier_fap": ["code_rome", "code_fap", "qualification", "statut", "methode", "par_defaut",
+                   "justification", "reference", "source_id"],
     "journal_import": ["etape", "source_id", "lignes_lues", "lignes_chargees",
                        "lignes_ecartees", "raison"],
 }
 ORDRE = ["source", "region", "departement", "commune", "bassin_emploi",
-         "metier", "competence", "metier_competence", "passerelle", "journal_import"]
+         "metier", "competence", "metier_competence", "passerelle",
+         "fap", "metier_fap", "journal_import"]
 
 
 def copier(cur, table, lignes):
@@ -567,6 +662,17 @@ def lire_tout(chemins):
     src_rome, rome, codes = lire_rome(chemins["rome"], journal)
     sources.append(src_rome)
     tables.update(rome)
+
+    src_fap, faps = lire_fap(chemins["fap"], journal)
+    sources.append(src_fap)
+    tables["fap"] = faps
+    codes_fap_228 = {f[0] for f in faps if f[2] == 228}
+    hors = sorted({r[1] for r in bmo} - codes_fap_228)
+    if hors:
+        raise ErreurImport(f"BMO : codes métier absents de la FAP-2021 niveau 228 : {hors[:10]}")
+    src_mf, liens_fap = lire_metier_fap(chemins["metier_fap"], codes, faps, journal)
+    sources.append(src_mf)
+    tables["metier_fap"] = liens_fap
 
     tables["source"] = [s.ligne() for s in sources]
     return tables, journal
