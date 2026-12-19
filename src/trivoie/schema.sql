@@ -81,7 +81,15 @@ CREATE TABLE trivoie.metier (
     code_rome_parent text NOT NULL REFERENCES trivoie.metier (code_rome),
     emploi_cadre     boolean,           -- NULL si non renseigné dans le ROME
     pilote           boolean NOT NULL DEFAULT false,
-    source_id        text NOT NULL REFERENCES trivoie.source
+    -- Exposition théorique à l'IA (LIFT) : rang percentile parmi les fiches ROME.
+    -- Fiche absente de LIFT : valeur de la fiche parente (ia_methode 'fiche_parente').
+    rang_ia_pct          numeric CHECK (rang_ia_pct BETWEEN 0 AND 100),
+    ia_methode           text CHECK (ia_methode IN ('directe', 'fiche_parente')),
+    ia_code_rome_origine text REFERENCES trivoie.metier (code_rome),
+    ia_source_id         text REFERENCES trivoie.source,
+    source_id        text NOT NULL REFERENCES trivoie.source,
+    CHECK (num_nulls(rang_ia_pct, ia_methode, ia_code_rome_origine, ia_source_id) IN (0, 4)),
+    CHECK ((ia_methode = 'directe') = (ia_code_rome_origine = code_rome))
 );
 CREATE INDEX ON trivoie.metier (code_rome_parent);
 

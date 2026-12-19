@@ -44,6 +44,7 @@ FICHIERS = {
     "fap": "dares_nomenclature_fap2021.csv",
     "dares_salaire": "Qualité de l'emploi - salaire mensuel net médian.xlsx",
 }
+LIFT = RACINE / "data" / "lift"     # extrait du zip LIFT : rome_metiers.csv et SOURCE.txt
 FICHIERS_MANUELS = {
     "metier_fap": "metier_fap_v2.csv",
     "salaires_offres": "salaires.csv",
@@ -67,6 +68,8 @@ PERIODE_SALAIRE = "2023-2025"
 SALAIRES_COLONNES = ["code_rome", "metier", "territoire", "salaire_min", "salaire_max",
                      "salaire_median", "periode", "url", "date_consultation"]
 URL_DATAEMPLOI = "https://dataemploi.francetravail.fr/emploi/metier/chiffres-cles/NAT/FR/M1607"
+LIFT_COLONNES = ["rome", "intitule", "domaine", "n_savoir_faire", "s", "rang_pct", "voie",
+                 "fiche_parente"]
 FORMACODE_COLONNES = ["Code ROME 26M10 V62", "Libellé fiche ROME 26M10 V62",
                       "Code OGR ROME 26M10 V62", "Code FORMACODE V14", "Libellé FORMACODE V14"]
 
@@ -121,6 +124,7 @@ def trouver(nom):
 def localiser(fichiers=None):
     chemins = {cle: trouver(nom) for cle, nom in FICHIERS.items()}
     chemins.update({cle: MANUEL / nom for cle, nom in FICHIERS_MANUELS.items()})
+    chemins["lift"] = LIFT / "rome_metiers.csv"
     chemins.update(fichiers or {})
     for cle, p in chemins.items():
         if not Path(p).is_file():
@@ -502,6 +506,60 @@ def lire_salaires_offres(chemin, codes_rome, journal):
     return source, donnees
 
 
+# ------------------------------------------------------------------ exposition à l'IA (LIFT)
+def lire_source_lift(dossier):
+    """SOURCE.txt : licence, dépôt, commit et date (vérifiés dans le fichier)."""
+    texte_source = (Path(dossier) / "SOURCE.txt").read_text(encoding="utf-8")
+    licence = "CC BY 4.0" if "CC BY 4.0" in texte_source else None
+    commit = re.search(r"Commit (\w+) du (\d{4}-\d{2}-\d{2})", texte_source)
+    page = re.search(r"Page : (\S+)", texte_source)
+    return licence, commit, page
+
+
+def lire_lift(chemin, metiers, journal):
+    """Rang d'exposition théorique à l'IA. Repli sur la fiche parente calculé à l'import.
+
+    Renvoie la source et {code_rome: (rang_ia_pct, ia_methode, ia_code_rome_origine)}."""
+    src = "lift"
+    lignes = lire_csv(chemin, LIFT_COLONNES)
+    parent = {m[0]: m[4] for m in metiers}
+    directs = {}
+    for r in lignes:
+        code = r["rome"]
+        if code not in parent:
+            raise ErreurImport(f"LIFT : code ROME {code!r} absent du ROME v63")
+        if code in directs:
+            raise ErreurImport(f"LIFT : code ROME {code} en double")
+        try:
+            rang = float(r["rang_pct"])
+        except ValueError:
+            raise ErreurImport(f"LIFT : rang_pct illisible {r['rang_pct']!r} ({code})") from None
+        if not 0 <= rang <= 100:
+            raise ErreurImport(f"LIFT : rang_pct hors de 0-100 pour {code}")
+        directs[code] = rang
+    ia = {c: (rang, "directe", c) for c, rang in directs.items()}
+    sans_parent = []
+    for code in sorted(set(parent) - set(directs)):
+        p = parent[code]
+        if p in directs:
+            ia[code] = (directs[p], "fiche_parente", p)
+        else:
+            sans_parent.append(code)
+    journal.append(Etape("metier (exposition IA, directe)", src, len(lignes), len(directs)))
+    nb_replis = len(parent) - len(directs) - len(sans_parent)
+    journal.append(Etape("metier (exposition IA, fiche parente)", src,
+                         len(parent) - len(directs), nb_replis, len(sans_parent),
+                         "fiches absentes de LIFT : rang de la fiche parente"
+                         + (f" ; sans valeur : {sans_parent[:10]}" if sans_parent else "")))
+    licence, commit, page = lire_source_lift(Path(chemin).parent)
+    source = Source(src, "Indice LIFT : métiers exposés à l'IA (rang d'exposition théorique)",
+                    "HEC Paris (LIFT)", relatif(chemin),
+                    version=f"commit {commit.group(1)[:8]}" if commit else None,
+                    date_publication=date.fromisoformat(commit.group(2)) if commit else None,
+                    licence=licence, url=page.group(1) if page else None)
+    return source, ia
+
+
 # ------------------------------------------------------------------ ROME v63
 class ArchiveRome:
     def __init__(self, chemin):
@@ -740,7 +798,8 @@ COLONNES = {
                 "source_id"],
     "bassin_emploi": ["code_bassin", "libelle", "code_region", "millesime", "source_id"],
     "metier": ["code_rome", "libelle", "code_domaine", "libelle_domaine", "code_rome_parent",
-               "emploi_cadre", "pilote", "source_id"],
+               "emploi_cadre", "pilote", "source_id", "rang_ia_pct", "ia_methode",
+               "ia_code_rome_origine", "ia_source_id"],
     "competence": ["code_ogr", "libelle", "type", "code_ogr_macro", "code_objectif", "objectif",
                    "source_id"],
     "metier_competence": ["code_rome", "code_ogr", "principale", "source_id"],
@@ -788,6 +847,12 @@ def lire_tout(chemins):
     src_rome, rome, codes = lire_rome(chemins["rome"], journal)
     sources.append(src_rome)
     tables.update(rome)
+
+    src_lift, ia = lire_lift(chemins["lift"], rome["metier"], journal)
+    sources.append(src_lift)
+    tables["metier"] = [m + (ia[m[0]] + (src_lift.source_id,) if m[0] in ia
+                             else (None, None, None, None))
+                        for m in rome["metier"]]
 
     src_fap, faps = lire_fap(chemins["fap"], journal)
     sources.append(src_fap)
