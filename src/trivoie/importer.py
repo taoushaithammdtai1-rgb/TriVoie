@@ -296,6 +296,40 @@ def lire_bassins(lignes, codes_region, codes_dep, journal):
     return lignes_b
 
 
+def mesure(v, champ):
+    """'*' = valeur masquée : (None, True), jamais 0."""
+    if v == "*":
+        return None, True
+    if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
+        return v, False
+    if isinstance(v, str) and v.isdigit():
+        return int(v), False
+    raise ErreurImport(f"BMO {champ} : valeur inattendue {v!r}")
+
+
+def lire_demande(lignes, region_de_dep, codes_fap_228, journal):
+    src = "bmo"
+    demande = []
+    for r in lignes:
+        (annee, code_fap, _nom, _fam, _lbl, reg, _nreg, dept, _ndep, bassin, _nb, clpe,
+         met, xmet, smet) = r
+        if code_fap not in codes_fap_228:
+            raise ErreurImport(f"BMO : code métier {code_fap!r} absent de la FAP-2021 niveau 228")
+        if region_de_dep.get(dept) != reg:
+            raise ErreurImport(f"BMO : département {dept} rattaché à la région {reg}, "
+                               f"{region_de_dep.get(dept)} dans l'API Géo")
+        projets, pm = mesure(met, "met")
+        difficiles, dm = mesure(xmet, "xmet")
+        saisonniers, sm = mesure(smet, "smet")
+        demande.append((int(annee), code_fap, dept, str(bassin), texte(clpe),
+                        projets, pm, difficiles, dm, saisonniers, sm, src))
+    masques = [sum(1 for d in demande if d[i]) for i in (6, 8, 10)]
+    journal.append(Etape("demande_locale", src, len(lignes), len(demande), 0,
+                         f"valeurs masquées ('*' -> NULL) : projets {masques[0]}, "
+                         f"difficiles {masques[1]}, saisonniers {masques[2]}"))
+    return demande
+
+
 def source_bmo(chemin, annee):
     return Source("bmo", "Enquête Besoins en Main-d'Œuvre", "France Travail", relatif(chemin),
                   version=str(annee), url=URL_BMO)
@@ -628,12 +662,15 @@ COLONNES = {
     "fap": ["code_fap", "libelle", "niveau", "code_parent", "source_id"],
     "metier_fap": ["code_rome", "code_fap", "qualification", "statut", "methode", "par_defaut",
                    "justification", "reference", "source_id"],
+    "demande_locale": ["annee", "code_fap", "code_departement", "code_bassin", "clpe",
+                       "projets", "projets_masque", "difficiles", "difficiles_masque",
+                       "saisonniers", "saisonniers_masque", "source_id"],
     "journal_import": ["etape", "source_id", "lignes_lues", "lignes_chargees",
                        "lignes_ecartees", "raison"],
 }
 ORDRE = ["source", "region", "departement", "commune", "bassin_emploi",
          "metier", "competence", "metier_competence", "passerelle",
-         "fap", "metier_fap", "journal_import"]
+         "fap", "metier_fap", "demande_locale", "journal_import"]
 
 
 def copier(cur, table, lignes):
@@ -673,6 +710,8 @@ def lire_tout(chemins):
     src_mf, liens_fap = lire_metier_fap(chemins["metier_fap"], codes, faps, journal)
     sources.append(src_mf)
     tables["metier_fap"] = liens_fap
+    region_de_dep = {d[0]: d[2] for d in geo["departement"]}
+    tables["demande_locale"] = lire_demande(bmo, region_de_dep, codes_fap_228, journal)
 
     tables["source"] = [s.ligne() for s in sources]
     return tables, journal

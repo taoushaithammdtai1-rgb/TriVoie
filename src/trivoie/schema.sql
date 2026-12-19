@@ -161,3 +161,52 @@ CREATE TABLE trivoie.metier_fap (
 CREATE INDEX ON trivoie.metier_fap (code_fap);
 -- Un seul lien par défaut par métier.
 CREATE UNIQUE INDEX metier_fap_un_par_defaut ON trivoie.metier_fap (code_rome) WHERE par_defaut;
+
+-- ================================================================ 3.5 Données chiffrées
+-- Une ligne BMO = un métier FAP (niveau 228) x bassin x département x CLPE.
+-- "*" dans la source = valeur non diffusée : NULL + indicateur *_masque, jamais 0.
+CREATE TABLE trivoie.demande_locale (
+    id                 integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    annee              integer NOT NULL,
+    code_fap           text    NOT NULL REFERENCES trivoie.fap,
+    code_departement   text    NOT NULL REFERENCES trivoie.departement,
+    code_bassin        text    NOT NULL REFERENCES trivoie.bassin_emploi,
+    clpe               text,                          -- vide sur 100 lignes du BMO 2026
+    projets            integer CHECK (projets >= 0),
+    projets_masque     boolean NOT NULL,
+    difficiles         integer CHECK (difficiles >= 0),
+    difficiles_masque  boolean NOT NULL,
+    saisonniers        integer CHECK (saisonniers >= 0),
+    saisonniers_masque boolean NOT NULL,
+    source_id          text    NOT NULL REFERENCES trivoie.source,
+    UNIQUE NULLS NOT DISTINCT (annee, code_fap, code_bassin, code_departement, clpe),
+    CHECK (projets_masque     = (projets IS NULL)),
+    CHECK (difficiles_masque  = (difficiles IS NULL)),
+    CHECK (saisonniers_masque = (saisonniers IS NULL)),
+    CHECK (difficiles  IS NULL OR projets IS NULL OR difficiles  <= projets),
+    CHECK (saisonniers IS NULL OR projets IS NULL OR saisonniers <= projets)
+);
+CREATE INDEX ON trivoie.demande_locale (code_fap, code_departement);
+CREATE INDEX ON trivoie.demande_locale (code_departement);
+
+-- Demande par FAP et département (la demande locale se calcule au département :
+-- aucun fichier ne relie une commune à un bassin). Les sommes ignorent les valeurs
+-- masquées : si projets_exact est faux, projets_min est un minimum.
+CREATE VIEW trivoie.v_demande_fap_departement AS
+SELECT annee, code_fap, code_departement,
+       COALESCE(sum(projets), 0)     AS projets_min,
+       COALESCE(sum(difficiles), 0)  AS difficiles_min,
+       COALESCE(sum(saisonniers), 0) AS saisonniers_min,
+       count(*)                      AS nb_lignes,
+       count(DISTINCT code_bassin)   AS nb_bassins,
+       count(*) FILTER (WHERE projets_masque) AS nb_lignes_projets_masquees,
+       NOT bool_or(projets_masque)   AS projets_exact
+FROM trivoie.demande_locale
+GROUP BY annee, code_fap, code_departement;
+
+-- Note de demande : rang percentile (0-100) d'une FAP parmi les FAP du même département.
+CREATE VIEW trivoie.v_note_demande AS
+SELECT d.*,
+       round((100 * percent_rank() OVER (PARTITION BY annee, code_departement
+                                         ORDER BY projets_min))::numeric, 1) AS note
+FROM trivoie.v_demande_fap_departement d;
