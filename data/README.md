@@ -11,10 +11,12 @@ Les fichiers de `data/raw/` ne sont pas publiés. Téléchargez-les puis placez-
 | Offres diffusées, T1 2026 | `raw/marche_travail/` | Baromètre | Open data France Travail |
 | Offre de formation | `raw/formations/` | Formations par code ROME | [Caisse des Dépôts](https://opendata.caissedesdepots.fr/explore/dataset/moncompteformation_catalogueformation/) |
 | Indice LIFT | `raw/lift/` | Exposition théorique à l'IA | [HEC Paris](https://heclift.github.io/website/ai-trackers/metiers-exposes/) |
+| Indice LIFT, extrait | `lift/` (`rome_metiers.csv`, `SOURCE.txt`) | Seuls fichiers lus par l'import ; les fichiers avec l'âge et le sexe ne sont pas extraits | CC BY 4.0 |
+| Lien ROME → FAP | `manuel/metier_fap_v2.csv` | Validé d'après le descriptif FAP-2021 de la Dares | TriVoie |
 | Salaires proposés | `manuel/salaires.csv` | Relevé à la main | [Data Emploi](https://dataemploi.francetravail.fr/emploi/metier/chiffres-cles/NAT/FR/M1607) |
 | Régions, départements, communes | appel d'API | Territoires | [API Géo](https://geo.api.gouv.fr/decoupage-administratif) |
 
-Restent à récupérer : offre de formation, indice LIFT et salaires.
+Reste à relever : salaires bruts des offres (`manuel/salaires.csv`).
 
 ## À savoir avant l'import
 

@@ -74,3 +74,22 @@ def test_erreur_rien_n_est_enregistre(url_test, tmp_path, import_initial):
 def test_fichier_absent(tmp_path):
     with pytest.raises(importer.ErreurImport, match="introuvable"):
         importer.localiser({"geo_communes": tmp_path / "absent.json"})
+
+
+def test_17_tables(conn):
+    """Conception § 3 : 17 tables."""
+    tables = {r[0] for r in conn.execute(
+        "SELECT table_name FROM information_schema.tables "
+        "WHERE table_schema = 'trivoie' AND table_type = 'BASE TABLE'")}
+    assert tables == {"source", "journal_import", "metier", "competence", "metier_competence",
+                      "passerelle", "fap", "metier_fap", "region", "departement", "commune",
+                      "bassin_emploi", "demande_locale", "salaire", "formation",
+                      "formation_metier", "mot_cle_metier"}
+
+
+def test_chaque_source_presente(conn):
+    sources = {r[0] for r in conn.execute("SELECT source_id FROM trivoie.source")}
+    assert sources == {"geo", "bmo", "rome", "lift", "fap", "metier_fap", "dares_salaire",
+                       "salaires_offres", "formacode", "formations", "mots_cles"}
+    # chaque étape du journal cite une source existante (clé étrangère) et aucune n'est vide
+    assert conn.execute("SELECT count(*) FROM trivoie.journal_import").fetchone()[0] == 21

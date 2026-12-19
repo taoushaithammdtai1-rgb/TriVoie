@@ -2,7 +2,7 @@
 
 Version du 19/12/2026. Elle remplace la version détaillée du 18/12/2026.
 
-Ce document décrit la conception. Il ne contient pas de code d'implémentation : `schema.sql` et `importer.py` ne changent pas.
+Ce document décrit la conception. Elle est implémentée dans `src/trivoie/schema.sql` et `src/trivoie/importer.py` (branche `feature/base-simple`) ; les écarts constatés à l'implémentation sont listés dans `docs/base_de_donnees.md`.
 
 Il s'appuie sur l'inventaire `docs/sources_de_donnees.md` et sur les décisions validées le 18/12/2026.
 

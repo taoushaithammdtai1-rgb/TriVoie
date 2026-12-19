@@ -21,9 +21,10 @@ Base de données en place : PostgreSQL 18.1 dans Docker, avec import reproductib
 Voir [docs/base_de_donnees.md](docs/base_de_donnees.md).
 
 - [x] Cahier des charges et conception
-- [x] Base de données : ROME v63, BMO 2026 (toute la France), lien ROME - Formacode
-  - [ ] Lien ROME - FAP à valider (`data/manuel/metier_fap.csv`, table FAP 2021 de la Dares)
-  - [ ] Formations, salaires et indice LIFT à récupérer
+- [x] Base de données « version simple » (17 tables) : ROME v63, API Géo, BMO 2026, FAP-2021,
+  salaires nets Dares, indice LIFT, formations, mots-clés de CV
+  - [x] Lien ROME - FAP vérifié dans le descriptif FAP-2021 (`data/manuel/metier_fap_v2.csv`)
+  - [ ] M1502 -> L5X92 à valider ; salaires bruts des offres à relever
 - [x] Calcul de proximité (`src/trivoie/proximite.py`)
 - [ ] Classement des voies
 - [ ] Lecture du CV
