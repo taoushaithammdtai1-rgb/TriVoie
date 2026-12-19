@@ -270,3 +270,14 @@ CREATE TABLE trivoie.formation_metier (
     PRIMARY KEY (formation_id, code_rome)
 );
 CREATE INDEX ON trivoie.formation_metier (code_rome, rang);
+
+-- Mots-clés de CV par métier : sert à lire un CV et à chercher un métier.
+CREATE TABLE trivoie.mot_cle_metier (
+    code_rome       text    NOT NULL REFERENCES trivoie.metier,
+    mot_cle         text    NOT NULL,
+    type            text    NOT NULL,      -- Compétence métier, Outil ou logiciel, Langue...
+    coeur_de_metier boolean,               -- oui / non ; NULL si vide dans la source
+    source_id       text    NOT NULL REFERENCES trivoie.source,
+    PRIMARY KEY (code_rome, mot_cle)
+);
+CREATE INDEX ON trivoie.mot_cle_metier (mot_cle);

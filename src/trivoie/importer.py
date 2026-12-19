@@ -45,6 +45,7 @@ FICHIERS = {
     "fap": "dares_nomenclature_fap2021.csv",
     "dares_salaire": "Qualité de l'emploi - salaire mensuel net médian.xlsx",
     "formations": "formations_pilote.csv",
+    "mots_cles": "mots-cles-cv-par-metier.csv",
 }
 LIFT = RACINE / "data" / "lift"     # extrait du zip LIFT : rome_metiers.csv et SOURCE.txt
 FICHIERS_MANUELS = {
@@ -77,6 +78,7 @@ FORMATION_COLONNES = (["date_extract", "nom_of", "numero_formation", "intitule_f
                        "nombre_heures_total_mean", "frais_ttc_tot_mean"]
                       + [f"code_rome_{i}" for i in range(1, 6)]
                       + [f"code_formacode_{i}" for i in range(1, 6)])
+MOTS_CLES_COLONNES = ["code_rome", "metier", "mot_cle", "type", "sources", "coeur_de_metier"]
 FORMACODE_COLONNES = ["Code ROME 26M10 V62", "Libellé fiche ROME 26M10 V62",
                       "Code OGR ROME 26M10 V62", "Code FORMACODE V14", "Libellé FORMACODE V14"]
 
@@ -660,6 +662,36 @@ def lier_formations(details, codes_rome, parent_de, formacodes_de, journal):
     return lignes
 
 
+# ------------------------------------------------------------------ mots-clés de CV
+def lire_mots_cles(chemin, codes_rome, journal):
+    src = "mots_cles"
+    lignes = lire_csv(chemin, MOTS_CLES_COLONNES)
+    donnees, vus, sans_code = [], set(), 0
+    coeur = {"oui": True, "non": False, "": None}
+    for r in lignes:
+        code = r["code_rome"]
+        if not code:          # mots-clés JobAlign rattachés à un intitulé, sans code ROME
+            sans_code += 1
+            continue
+        if code not in codes_rome:
+            raise ErreurImport(f"mots-clés : code ROME {code!r} absent du ROME v63")
+        if r["coeur_de_metier"] not in coeur:
+            raise ErreurImport(f"mots-clés : coeur_de_metier inattendu {r['coeur_de_metier']!r}")
+        if not r["mot_cle"].strip() or not r["type"].strip():
+            raise ErreurImport(f"mots-clés : mot-clé ou type vide pour {code}")
+        if (code, r["mot_cle"]) in vus:
+            raise ErreurImport(f"mots-clés : ({code}, {r['mot_cle']!r}) en double")
+        vus.add((code, r["mot_cle"]))
+        donnees.append((code, r["mot_cle"], r["type"], coeur[r["coeur_de_metier"]], src))
+    journal.append(Etape("mot_cle_metier", src, len(lignes), len(donnees), sans_code,
+                         f"lignes sans code ROME (intitulés JobAlign) : {sans_code}"))
+    dt, url = info_telechargement(chemin)
+    source = Source(src, "Mots-clés de CV par métier ROME",
+                    "data.gouv.fr ; colonne sources : ROME, JobAlign (producteur à confirmer)",
+                    relatif(chemin), date_telechargement=dt, url=url)
+    return source, donnees
+
+
 # ------------------------------------------------------------------ ROME v63
 class ArchiveRome:
     def __init__(self, chemin):
@@ -918,13 +950,14 @@ COLONNES = {
                   "code_departement", "a_distance", "heures", "prix_ttc", "date_extraction",
                   "source_id"],
     "formation_metier": ["formation_id", "code_rome", "rang", "methode"],
+    "mot_cle_metier": ["code_rome", "mot_cle", "type", "coeur_de_metier", "source_id"],
     "journal_import": ["etape", "source_id", "lignes_lues", "lignes_chargees",
                        "lignes_ecartees", "raison"],
 }
 ORDRE = ["source", "region", "departement", "commune", "bassin_emploi",
          "metier", "competence", "metier_competence", "passerelle",
          "fap", "metier_fap", "demande_locale", "salaire",
-         "formation", "formation_metier", "journal_import"]
+         "formation", "formation_metier", "mot_cle_metier", "journal_import"]
 
 
 def copier(cur, table, lignes):
@@ -988,6 +1021,10 @@ def lire_tout(chemins):
     tables["formation"] = formations
     tables["formation_metier"] = lier_formations(
         details, codes, {m[0]: m[4] for m in rome["metier"]}, formacodes_de, journal)
+
+    src_mc, mots = lire_mots_cles(chemins["mots_cles"], codes, journal)
+    sources.append(src_mc)
+    tables["mot_cle_metier"] = mots
 
     tables["source"] = [s.ligne() for s in sources]
     return tables, journal
