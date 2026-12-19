@@ -210,3 +210,26 @@ SELECT d.*,
        round((100 * percent_rank() OVER (PARTITION BY annee, code_departement
                                          ORDER BY projets_min))::numeric, 1) AS note
 FROM trivoie.v_demande_fap_departement d;
+
+-- Un salaire est soit net par FAP (Dares), soit brut par ROME (offres). Jamais les deux.
+-- Net Dares : période 2023-2025 seulement, en euros par mois. Repli 341 -> 228 calculé à
+-- l'import : code_fap est le code demandé, niveau_fap le niveau dont vient le montant.
+CREATE TABLE trivoie.salaire (
+    id         integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    code_fap   text    REFERENCES trivoie.fap,
+    niveau_fap integer CHECK (niveau_fap IN (22, 86, 228, 341)),
+    code_rome  text    REFERENCES trivoie.metier,
+    nature     text    NOT NULL CHECK (nature IN ('net', 'brut')),
+    type       text    NOT NULL CHECK (type IN ('median', 'min', 'max')),
+    montant    numeric NOT NULL CHECK (montant > 0),   -- euros par mois
+    periode    text    NOT NULL,
+    methode    text    NOT NULL CHECK (methode IN ('directe', 'fap_parente')),
+    source_id  text    NOT NULL REFERENCES trivoie.source,
+    CHECK (num_nonnulls(code_fap, code_rome) = 1),
+    CHECK ((nature = 'net') = (code_fap IS NOT NULL)),
+    CHECK ((code_fap IS NULL) = (niveau_fap IS NULL)),
+    CHECK (methode = 'directe' OR code_fap IS NOT NULL),
+    UNIQUE NULLS NOT DISTINCT (code_fap, code_rome, nature, type, periode)
+);
+CREATE INDEX ON trivoie.salaire (code_fap, periode);
+CREATE INDEX ON trivoie.salaire (code_rome);

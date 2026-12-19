@@ -42,9 +42,11 @@ FICHIERS = {
     "geo_departements": "departements.json",
     "geo_communes": "communes.json",
     "fap": "dares_nomenclature_fap2021.csv",
+    "dares_salaire": "Qualité de l'emploi - salaire mensuel net médian.xlsx",
 }
 FICHIERS_MANUELS = {
     "metier_fap": "metier_fap_v2.csv",
+    "salaires_offres": "salaires.csv",
 }
 
 LICENCE_ROME = "Licence Ouverte, conditions propres au ROME (France Travail)"
@@ -60,6 +62,11 @@ FAP_COLONNES = ["Code FAP 22", "Intitulé FAP 22", "Code FAP 86", "Intitulé FAP
 METIER_FAP_COLONNES = ["code_rome", "code_fap", "qualification", "statut", "methode",
                        "par_defaut", "justification", "reference"]
 URL_DATAGOUV_FAP = "https://www.data.gouv.fr/api/1/datasets/r/f1be98eb-0414-4648-a683-7dbed3ebaca7"
+DARES_SALAIRE_COLONNES = ["Code FAP", "Libellé", "Année", "Salaire médian"]
+PERIODE_SALAIRE = "2023-2025"
+SALAIRES_COLONNES = ["code_rome", "metier", "territoire", "salaire_min", "salaire_max",
+                     "salaire_median", "periode", "url", "date_consultation"]
+URL_DATAEMPLOI = "https://dataemploi.francetravail.fr/emploi/metier/chiffres-cles/NAT/FR/M1607"
 FORMACODE_COLONNES = ["Code ROME 26M10 V62", "Libellé fiche ROME 26M10 V62",
                       "Code OGR ROME 26M10 V62", "Code FORMACODE V14", "Libellé FORMACODE V14"]
 
@@ -416,6 +423,85 @@ def lire_metier_fap(chemin, codes_rome, faps, journal):
     return source, liens
 
 
+# ------------------------------------------------------------------ salaires
+def lire_salaire_dares(chemin, faps, journal):
+    """Salaire mensuel net médian de la Dares, période 2023-2025 seulement.
+
+    Repli calculé à l'import : un code 341 sans valeur prend celle de son code 228
+    (methode 'fap_parente', niveau_fap 228)."""
+    src = "dares_salaire"
+    wb, ws = feuille_excel(chemin)
+    lignes = ws.iter_rows(values_only=True)
+    entete = list(next(lignes))
+    if entete != DARES_SALAIRE_COLONNES:
+        raise ErreurImport(f"Dares salaire : colonnes {entete}, attendu {DARES_SALAIRE_COLONNES}")
+    lignes = [r for r in lignes if any(v is not None for v in r)]
+    wb.close()
+    fap = {f[0]: (f[2], f[3]) for f in faps}      # code -> (niveau, parent)
+    valeurs, autres_periodes = {}, 0
+    for code, _libelle, periode, montant in lignes:
+        if code not in fap:
+            raise ErreurImport(f"Dares salaire : code FAP inconnu {code!r}")
+        if periode != PERIODE_SALAIRE:
+            autres_periodes += 1
+            continue
+        if not isinstance(montant, (int, float)) or isinstance(montant, bool) or montant <= 0:
+            raise ErreurImport(f"Dares salaire : montant illisible {montant!r} pour {code}")
+        if code in valeurs:
+            raise ErreurImport(f"Dares salaire : {code} en double pour {periode}")
+        valeurs[code] = montant
+    donnees = [(c, fap[c][0], None, "net", "median", m, PERIODE_SALAIRE, "directe", src)
+               for c, m in sorted(valeurs.items())]
+    journal.append(Etape("salaire (net Dares)", src, len(lignes), len(donnees), autres_periodes,
+                         f"période {PERIODE_SALAIRE} seulement ; {autres_periodes} lignes "
+                         "d'une autre période écartées"))
+    sans = [c for c, (niveau, _) in sorted(fap.items()) if niveau == 341 and c not in valeurs]
+    replis = [(c, 228, None, "net", "median", valeurs[fap[c][1]], PERIODE_SALAIRE,
+               "fap_parente", src) for c in sans if fap[c][1] in valeurs]
+    journal.append(Etape("salaire (repli 341 -> 228)", src, len(sans), len(replis),
+                         len(sans) - len(replis),
+                         "codes 341 sans valeur 2023-2025 ; écartés quand le code 228 parent "
+                         "n'en a pas non plus"))
+    source = Source(src, "Portraits statistiques des métiers : salaire mensuel net médian",
+                    "Dares", relatif(chemin), version=PERIODE_SALAIRE)
+    return source, donnees + replis
+
+
+def montant(v, champ):
+    try:
+        x = float(v.replace(" ", "").replace("\xa0", "").replace("\u202f", "").replace(",", "."))
+    except ValueError:
+        raise ErreurImport(f"salaires.csv {champ} : nombre illisible {v!r}") from None
+    if x <= 0:
+        raise ErreurImport(f"salaires.csv {champ} : montant {v!r} doit être positif")
+    return x
+
+
+def lire_salaires_offres(chemin, codes_rome, journal):
+    """Salaires BRUTS proposés dans les offres (relevé manuel). Jamais mélangés au net."""
+    src = "salaires_offres"
+    lignes = lire_csv(chemin, SALAIRES_COLONNES)
+    donnees, vides = [], 0
+    for r in lignes:
+        if r["code_rome"] not in codes_rome:
+            raise ErreurImport(f"salaires.csv : code ROME inconnu {r['code_rome']!r}")
+        saisis = [(t, r[f"salaire_{t}"].strip()) for t in ("median", "min", "max")
+                  if r[f"salaire_{t}"].strip()]
+        if not saisis:
+            vides += 1
+            continue
+        if not r["periode"].strip():
+            raise ErreurImport(f"salaires.csv : période vide pour {r['code_rome']}")
+        for type_, v in saisis:
+            donnees.append((None, None, r["code_rome"], "brut", type_, montant(v, type_),
+                            r["periode"].strip(), "directe", src))
+    journal.append(Etape("salaire (brut offres)", src, len(lignes), len(lignes) - vides, vides,
+                         "aucune valeur saisie" if vides else ""))
+    source = Source(src, "Salaires bruts proposés dans les offres (relevé manuel, Data Emploi)",
+                    "France Travail (relevé TriVoie)", relatif(chemin), url=URL_DATAEMPLOI)
+    return source, donnees
+
+
 # ------------------------------------------------------------------ ROME v63
 class ArchiveRome:
     def __init__(self, chemin):
@@ -665,12 +751,15 @@ COLONNES = {
     "demande_locale": ["annee", "code_fap", "code_departement", "code_bassin", "clpe",
                        "projets", "projets_masque", "difficiles", "difficiles_masque",
                        "saisonniers", "saisonniers_masque", "source_id"],
+    "salaire": ["code_fap", "niveau_fap", "code_rome", "nature", "type", "montant", "periode",
+                "methode", "source_id"],
     "journal_import": ["etape", "source_id", "lignes_lues", "lignes_chargees",
                        "lignes_ecartees", "raison"],
 }
 ORDRE = ["source", "region", "departement", "commune", "bassin_emploi",
          "metier", "competence", "metier_competence", "passerelle",
-         "fap", "metier_fap", "demande_locale", "journal_import"]
+         "fap", "metier_fap", "demande_locale", "salaire",
+         "journal_import"]
 
 
 def copier(cur, table, lignes):
@@ -712,6 +801,11 @@ def lire_tout(chemins):
     tables["metier_fap"] = liens_fap
     region_de_dep = {d[0]: d[2] for d in geo["departement"]}
     tables["demande_locale"] = lire_demande(bmo, region_de_dep, codes_fap_228, journal)
+
+    src_sal, net = lire_salaire_dares(chemins["dares_salaire"], faps, journal)
+    src_off, brut = lire_salaires_offres(chemins["salaires_offres"], codes, journal)
+    sources += [src_sal, src_off]
+    tables["salaire"] = net + brut
 
     tables["source"] = [s.ligne() for s in sources]
     return tables, journal
