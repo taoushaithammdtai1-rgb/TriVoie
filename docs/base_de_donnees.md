@@ -30,7 +30,7 @@ Les données sont dans le volume Docker `trivoie_trivoie_pgdata`, monté sur `/v
 
 ## 2. Import
 
-Les fichiers sources se placent comme indiqué dans [data/README.md](../data/README.md).
+Les fichiers sources utilisés par l'import sont **dans le dépôt** (voir [data/README.md](../data/README.md) et [data/LICENCES.md](../data/LICENCES.md)) : après `git clone`, aucun téléchargement n'est nécessaire.
 
 ```powershell
 .\.venv\Scripts\python src\trivoie\importer.py
@@ -56,8 +56,8 @@ Fichiers utilisés :
 | metier_fap | `data/manuel/metier_fap_v2.csv` | Lien ROME → FAP validé (d'après le descriptif FAP-2021) |
 | dares_salaire | `data/raw/dares_metiers/utile/Qualité de l'emploi - salaire mensuel net médian.xlsx` | Salaire net médian par FAP |
 | salaires_offres | `data/manuel/salaires.csv` | Salaires bruts des offres (relevé manuel, vide) |
-| opendata | `data/raw/archives/OpenData_FranceTravail.zip`, fichier `ROME/…ref-formacode-v14-rome…xlsx` | Lien ROME (v62) – Formacode V14, lu pour le repli des formations |
-| formations | `data/raw/formations/formations_pilote.csv` | Offre Mon Compte Formation (8 métiers pilotes) |
+| formacode | `data/raw/rome/261014-ref-formacode-v14-rome-26m10-v62-pour-open-data.xlsx` (extrait de `data/raw/archives/OpenData_FranceTravail.zip`) | Lien ROME (v62) – Formacode V14, lu pour le repli des formations |
+| formations | `data/raw/formations/formations_pilote_sans_textes.csv` | Offre Mon Compte Formation (8 métiers pilotes), copie sans les textes libres `objectif_formation`, `contenu_formation`, `resultats_attendus_formation` (coordonnées d'organismes) |
 | mots_cles | `data/raw/mots_cles_cv/mots-cles-cv-par-metier.csv` | Mots-clés de CV par métier ROME |
 
 `data/raw/telechargements.txt` donne la date et l'URL de téléchargement reprises dans la table `source`.

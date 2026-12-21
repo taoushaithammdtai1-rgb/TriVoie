@@ -38,13 +38,15 @@ METIERS_PILOTE = ["M1607", "M1608", "M1609", "M1501", "M1502", "M1419", "M1405",
 FICHIERS = {
     "rome": "RefRomeCsv.zip",
     "bmo": "Base-open-data-BMO-2026.xlsx",
-    "opendata": "OpenData_FranceTravail.zip",
+    # extrait de data/raw/archives/OpenData_FranceTravail.zip (dossier ROME/)
+    "formacode": "261014-ref-formacode-v14-rome-26m10-v62-pour-open-data.xlsx",
     "geo_regions": "regions.json",
     "geo_departements": "departements.json",
     "geo_communes": "communes.json",
     "fap": "dares_nomenclature_fap2021.csv",
     "dares_salaire": "Qualité de l'emploi - salaire mensuel net médian.xlsx",
-    "formations": "formations_pilote.csv",
+    # copie de formations_pilote.csv sans les textes libres (coordonnées d'organismes)
+    "formations": "formations_pilote_sans_textes.csv",
     "mots_cles": "mots-cles-cv-par-metier.csv",
 }
 LIFT = RACINE / "data" / "lift"     # extrait du zip LIFT : rome_metiers.csv et SOURCE.txt
@@ -881,23 +883,21 @@ def lire_rome(chemin, journal):
                     "metier_competence": liens, "passerelle": passerelles}, codes
 
 
-def lire_formacode(chemin_zip, codes_rome, journal):
-    z = zipfile.ZipFile(chemin_zip)
-    noms = [n for n in z.namelist() if n.startswith("ROME/") and "ref-formacode-v14-rome" in n]
-    if len(noms) != 1:
-        raise ErreurImport(f"{Path(chemin_zip).name} : fichier ref-formacode-v14-rome introuvable")
-    wb = openpyxl.load_workbook(io.BytesIO(z.read(noms[0])), read_only=True, data_only=True)
+def lire_formacode(chemin, codes_rome, journal):
+    """Correspondance ROME (v62) - Formacode V14, lue seulement pour le repli des formations."""
+    nom = Path(chemin).name
+    wb = openpyxl.load_workbook(chemin, read_only=True, data_only=True)
     lisez = wb["Lisez-moi"]
     lisez.reset_dimensions()
     infos = {r[0]: r[1] for r in lisez.iter_rows(values_only=True) if r and r[0]}
     feuilles = [f for f in wb.sheetnames if f != "Lisez-moi"]
     if len(feuilles) != 1:
-        raise ErreurImport(f"{noms[0]} : feuilles inattendues {wb.sheetnames}")
+        raise ErreurImport(f"{nom} : feuilles inattendues {wb.sheetnames}")
     ws = wb[feuilles[0]]
     ws.reset_dimensions()
     lignes = list(ws.iter_rows(values_only=True))
     if list(lignes[0]) != FORMACODE_COLONNES:
-        raise ErreurImport(f"{noms[0]} : colonnes {lignes[0]}")
+        raise ErreurImport(f"{nom} : colonnes {lignes[0]}")
     src = "formacode"
     donnees, hors = [], 0
     for r in lignes[1:]:
@@ -905,7 +905,7 @@ def lire_formacode(chemin_zip, codes_rome, journal):
             continue
         code_rome, libelle_rome, ogr, code_fc, libelle_fc = r
         if not isinstance(code_fc, str) or not isinstance(code_rome, str):
-            raise ErreurImport(f"{noms[0]} : code non textuel dans {r}")
+            raise ErreurImport(f"{nom} : code non textuel dans {r}")
         if code_rome not in codes_rome:
             hors += 1
             continue
@@ -917,7 +917,7 @@ def lire_formacode(chemin_zip, codes_rome, journal):
                          + (" ; code ROME v62 absent de la v63" if hors else "")))
     version = f"Formacode {infos.get('Version formacode')} / {infos.get('Version ROME V4')}"
     source = Source(src, "Correspondance ROME - Formacode", "France Travail",
-                    f"{relatif(chemin_zip)} / {noms[0]}", version=version,
+                    relatif(chemin), version=version,
                     date_publication=date_fr(infos["Date de mise à disposition"], "Lisez-moi"))
     return source, donnees
 
@@ -1011,7 +1011,7 @@ def lire_tout(chemins):
     sources += [src_sal, src_off]
     tables["salaire"] = net + brut
 
-    src_fc, formacode = lire_formacode(chemins["opendata"], codes, journal)
+    src_fc, formacode = lire_formacode(chemins["formacode"], codes, journal)
     formacodes_de = defaultdict(set)
     for code_rome, code_fc, *_ in formacode:
         formacodes_de[code_rome].add(code_fc)

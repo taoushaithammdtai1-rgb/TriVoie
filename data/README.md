@@ -2,7 +2,7 @@
 
 > **Inventaire complet et à jour des sources : [`docs/sources_de_donnees.md`](../docs/sources_de_donnees.md).** Ce fichier en donne un résumé.
 
-Les fichiers de `data/raw/` ne sont pas publiés. Téléchargez-les puis placez-les dans le dossier indiqué.
+Les fichiers lus par l'import sont publiés dans le dépôt : après `git clone`, rien à télécharger. Licences : [`LICENCES.md`](LICENCES.md). Ne sont pas publiés : archives, doublons, hors périmètre, zip LIFT complet, fichiers Dares `non_utilise/` et `plus_tard/`, et l'original `formations/formations_pilote.csv` (textes libres avec coordonnées d'organismes) : l'import lit la copie `formations_pilote_sans_textes.csv`.
 
 | Source | Dossier | Usage | Lien |
 | --- | --- | --- | --- |

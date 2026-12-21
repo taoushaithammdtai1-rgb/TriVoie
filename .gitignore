@@ -1,5 +1,20 @@
-# Donnees volumineuses : voir data/README.md pour les retrouver
-data/raw/
+# Donnees : les sources utiles sont publiees (voir data/README.md et data/LICENCES.md).
+# Restent hors de Git : archives, doublons, hors perimetre, autres formats du ROME,
+# fichiers Dares lies a l'age, au sexe, a l'origine ou au handicap, et le zip LIFT
+# (seuls rome_metiers.csv et SOURCE.txt sont publies, dans data/lift/).
+data/raw/archives/
+data/raw/doublons/
+data/raw/hors_perimetre/
+data/raw/lift/
+data/raw/rome/RefRomeJson.zip
+data/raw/rome/RefRomeXml.zip
+data/raw/rome/261014-fiches-rome-*.xlsx
+data/raw/rome/261014-rome_arbo*.xlsx
+data/raw/dares_metiers/non_utilise/
+data/raw/dares_metiers/plus_tard/
+# Original avec textes libres (coordonnees d'organismes) : seule la copie
+# formations_pilote_sans_textes.csv est publiee.
+data/raw/formations/formations_pilote.csv
 data/processed/
 /*.xlsx
 /*.zip
@@ -47,3 +62,6 @@ desktop.ini
 ~$*
 .vscode/
 .idea/
+
+# Interface web : dépendances et version compilée (recréées par npm install / npm run build)
+web/dist/

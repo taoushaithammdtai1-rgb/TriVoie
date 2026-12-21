@@ -71,7 +71,7 @@ def test_tous_les_codes_bmo_trouves(conn):
 
 
 def test_tous_les_codes_formations_trouves(conn):
-    chemin = importer.trouver("formations_pilote.csv")
+    chemin = importer.trouver(importer.FICHIERS["formations"])
     with open(chemin, encoding="utf-8-sig", newline="") as f:
         lignes = list(csv.DictReader(f, delimiter=";"))
     regions = {r[0] for r in conn.execute("SELECT code_region FROM trivoie.region")}
