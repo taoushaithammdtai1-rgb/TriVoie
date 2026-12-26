@@ -62,8 +62,8 @@ export function ChoixMetier({ metiers, valeur, onChoix, id = "filtre-metier", pl
       {ouvert && (
         <Box id={`${id}-liste`} role="listbox" position="absolute" zIndex={30} top="42px" left={0}
           w={{ base: "100%", md: "380px" }} maxH="340px" overflowY="auto" bg="surface" borderWidth="1px"
-          borderColor="bordure" borderRadius="8px" boxShadow="haute" py={1}>
-          {!saisie.trim() && <Text px={3} py={1.5} fontSize="11px" fontWeight="600" color="discret" textTransform="uppercase" letterSpacing="0.05em">
+          borderColor="bordure" borderRadius="6px" boxShadow="haute" py={1}>
+          {!saisie.trim() && <Text px={3} py={1.5} fontSize="13px" fontWeight="600" color="discret">
             Métiers pilotes · tapez pour chercher parmi {metiers.length.toLocaleString("fr-FR")}</Text>}
           {resultats.map((m, i) => (
             <Flex key={m.code_rome} id={`${id}-${m.code_rome}`} role="option" aria-selected={i === actif}

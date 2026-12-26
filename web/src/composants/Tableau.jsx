@@ -60,7 +60,7 @@ export default function Tableau({
             <Tr>
               {colonnes.map((c) => (
                 <Th key={c.cle} isNumeric={c.num} cursor="pointer" userSelect="none" onClick={() => trier(c)}
-                  color="discret" fontWeight="600" fontSize="11px" letterSpacing="0.05em" textTransform="uppercase" bg="surface2"
+                  color="discret" fontWeight="600" fontSize="13px" bg="surface2"
                   borderColor="bordure" py={3} px={3} whiteSpace="nowrap"
                   aria-sort={tri?.cle === c.cle ? (tri.sens > 0 ? "ascending" : "descending") : "none"}>
                   {c.titre}{tri?.cle === c.cle ? (tri.sens > 0 ? " ↑" : " ↓") : ""}

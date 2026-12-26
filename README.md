@@ -26,9 +26,10 @@ Voir [docs/base_de_donnees.md](docs/base_de_donnees.md).
   - [x] Lien ROME - FAP vérifié dans le descriptif FAP-2021 (`data/manuel/metier_fap_v2.csv`)
   - [ ] M1502 -> L5X92 à valider ; salaires bruts des offres à relever
 - [x] Calcul de proximité (`src/trivoie/proximite.py`)
-- [ ] Classement des voies
-- [ ] Lecture du CV
-- [ ] Interface
+- [x] Interface : tableau de bord, comptes
+- [x] Lecture du CV et profil validé ([docs/profil_et_voies.md](docs/profil_et_voies.md))
+- [x] Classement des trois voies (rester, évoluer, se reconvertir)
+- [ ] Cinq CV fictifs de test et mesure de la détection ; export PDF de la synthèse
 
 ## Organisation du dépôt
 

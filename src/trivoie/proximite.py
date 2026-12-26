@@ -43,28 +43,76 @@ def _elements(conn, code_rome):
     return lignes
 
 
-def proximite(conn, source, cible):
-    src = _elements(conn, source)
+# Niveaux par le sens (cosinus du modèle d'embeddings, voir semantique.py).
+NIVEAUX_SENS = ((0.88, 1.0), (0.78, 0.5), (0.70, 0.25))
+
+
+def valeur_sens(cos):
+    for seuil, valeur in NIVEAUX_SENS:
+        if cos >= seuil:
+            return valeur
+    return 0.0
+
+
+def valeur_element(code, macro, objectif, codes, macros, objectifs, sens=None):
+    """Valeur d'une compétence du métier visé : arborescence du ROME (1 / 0,5 / 0,25 / 0),
+    ou, si `sens` est donné ({code: cosinus max avec le profil}), la meilleure des deux."""
+    if code in codes:
+        v = VALEURS["acquise"]
+    elif macro in macros:
+        v = VALEURS["macro"]
+    elif objectif in objectifs:
+        v = VALEURS["objectif"]
+    else:
+        v = 0.0
+    if sens is not None:
+        v = max(v, valeur_sens(sens.get(code, 0.0)))
+    return v
+
+
+def _score(source, cible, src, elements_cible, sens=None):
+    """src : éléments du côté « source » (métier ou profil) ; elements_cible : ceux du métier visé."""
     codes = {e[0] for e in src}
     macros = {e[3] for e in src if e[3]}
     objectifs = {e[4] for e in src if e[4]}
     num = den = 0.0
     compte = {"acquise": 0, "proche": 0, "a_developper": 0}
-    for code, principale, _type, macro, objectif in _elements(conn, cible):
+    for code, principale, _type, macro, objectif in elements_cible:
         poids = 2 if principale else 1
-        if code in codes:
-            niveau, cat = "acquise", "acquise"
-        elif macro in macros:
-            niveau, cat = "macro", "proche"
-        elif objectif in objectifs:
-            niveau, cat = "objectif", "proche"
-        else:
-            niveau, cat = "a_developper", "a_developper"
-        num += poids * VALEURS[niveau]
+        v = valeur_element(code, macro, objectif, codes, macros, objectifs, sens)
+        cat = "acquise" if v >= 1 else "proche" if v > 0 else "a_developper"
+        num += poids * v
         den += poids
         compte[cat] += 1
     return Proximite(source, cible, 100 * num / den if den else 0.0,
                      compte["acquise"], compte["proche"], compte["a_developper"])
+
+
+def proximite(conn, source, cible):
+    return _score(source, cible, _elements(conn, source), _elements(conn, cible))
+
+
+def elements_profil(conn, codes_ogr):
+    """Éléments d'un profil (codes de compétences validés), au même format que _elements."""
+    return conn.execute(
+        "SELECT code_ogr, false, type, COALESCE(code_ogr_macro, code_ogr), code_objectif "
+        "FROM trivoie.competence WHERE code_ogr = ANY(%s)", (list(codes_ogr),)).fetchall()
+
+
+def elements_tous_metiers(conn):
+    """Éléments de tous les métiers, par code ROME (une seule requête)."""
+    par_metier = {}
+    for code_rome, *e in conn.execute(
+            "SELECT code_rome, code_ogr, principale, type, code_ogr_macro, code_objectif "
+            "FROM trivoie.v_element_metier"):
+        par_metier.setdefault(code_rome, []).append(tuple(e))
+    return par_metier
+
+
+def proximite_profil(src, cible, elements_cible, sens=None):
+    """Proximité entre un profil (éléments de elements_profil) et un métier.
+    sens : {code_ogr: cosinus max avec le profil} pour ajouter la proximité de sens."""
+    return _score("profil", cible, src, elements_cible, sens)
 
 
 def main(source="M1607"):

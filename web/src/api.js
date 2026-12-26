@@ -29,3 +29,41 @@ export function useApi(chemin, params) {
   }, [cle]);
   return etat;
 }
+
+// Envoi JSON (comptes). Le cookie de session circule automatiquement (même origine).
+export async function envoyer(chemin, corps, methode = "POST") {
+  const r = await fetch(`/api${chemin}`, {
+    method: methode, credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: corps === undefined ? undefined : JSON.stringify(corps),
+  });
+  if (!r.ok) {
+    let detail = "Une erreur est survenue. Réessayez.";
+    try {
+      const d = (await r.json()).detail;
+      // Erreur de validation FastAPI (liste) : message générique ; sinon le message français de l'API.
+      if (typeof d === "string") detail = d;
+      else if (Array.isArray(d)) detail = "Champs invalides : vérifiez votre saisie.";
+    } catch { /* réponse non JSON */ }
+    const e = new Error(detail);
+    e.statut = r.status;
+    throw e;
+  }
+  return r.status === 204 ? null : r.json();
+}
+
+// Envoi d'un formulaire avec fichier (dépôt du CV). Même gestion d'erreur qu'envoyer.
+export async function envoyerFormulaire(chemin, donnees) {
+  const r = await fetch(`/api${chemin}`, { method: "POST", credentials: "same-origin", body: donnees });
+  if (!r.ok) {
+    let detail = "Une erreur est survenue. Réessayez.";
+    try {
+      const d = (await r.json()).detail;
+      if (typeof d === "string") detail = d;
+    } catch { /* réponse non JSON */ }
+    const e = new Error(detail);
+    e.statut = r.status;
+    throw e;
+  }
+  return r.json();
+}

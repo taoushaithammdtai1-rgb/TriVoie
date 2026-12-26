@@ -3,12 +3,11 @@ import {
   Badge, Box, Flex, Grid, Link, SimpleGrid, Stack, Text, Wrap, WrapItem,
 } from "@chakra-ui/react";
 import { useApi } from "../api.js";
-import { Carte, EnTete, Etat, Jauge, Kpi, Limites, Panneau, Source } from "../composants/base.jsx";
+import { Carte, EnTete, Etat, Jauge, Kpi, Limites, Panneau, Signal, Source } from "../composants/base.jsx";
 import Graphique, { C, CarteFrance, libellesMarques, marquer } from "../composants/Graphique.jsx";
 import Icone from "../composants/Icones.jsx";
 import { rechercheFiltres, useFiltres, usePortee } from "../filtres.jsx";
 import { euros, heures, nombre, pct } from "../format.js";
-import { DEGRADE } from "../theme.js";
 
 // Sans métier choisi : les métiers pilotes en cartes cliquables (ceux de la famille filtrée d'abord).
 function Choisir({ F }) {
@@ -21,8 +20,8 @@ function Choisir({ F }) {
           const dansFap = F.fap && m.code_fap?.startsWith(F.fap);
           return (
             <Flex key={m.code_rome} as="button" type="button" textAlign="left" direction="column" gap={1} p={4}
-              borderRadius="10px" borderWidth="1px" borderColor={dansFap ? "selection" : "bordure"}
-              bg={dansFap ? "selectionFond" : "surface"} _hover={{ borderColor: "accent", boxShadow: "haute" }}
+              borderRadius="6px" borderWidth="1px" borderColor={dansFap ? "selection" : "bordure"}
+              bg={dansFap ? "selectionFond" : "surface"} _hover={{ borderColor: "accent", bg: "surface2" }}
               transition="all .15s" onClick={() => F.regler({ metier: m.code_rome })}>
               <Text fontSize="xs" color="discret">{m.code_rome} · famille {m.code_fap}</Text>
               <Text fontWeight="600" color="titre" fontSize="sm" lineHeight="1.35">{m.libelle}</Text>
@@ -43,23 +42,19 @@ function Bandeau({ b, F }) {
     b.fap ? `Famille ${b.fap.code_fap} · ${b.fap.libelle}` : "Sans famille FAP",
   ].filter(Boolean);
   return (
-    <Box bg={DEGRADE} borderRadius="carte" px={{ base: 5, md: 8 }} py={{ base: 5, md: 6 }} color="white" position="relative" overflow="hidden">
-      <Box position="absolute" right={{ base: "-80px", md: "24px" }} top="50%" transform="translateY(-50%)" opacity={0.12} pointerEvents="none">
-        <svg width="220" height="160" viewBox="0 0 40 40" aria-hidden="true">
-          <path d="M2 6c10 0 12 14 20 14M2 20h20M2 34c10 0 12-14 20-14M22 20h16" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" />
-        </svg>
-      </Box>
-      <Flex align="center" gap={2} fontSize="xs" fontWeight="600" textTransform="uppercase" letterSpacing="0.08em" color="turquoise.300">
-        <Icone nom="carte" taille={14} />{b.territoire}{F.dep ? ` · ${F.libelle("dep")} en évidence` : ""}
+    <Signal couleur="brand.500">
+      <Flex align="center" gap={2} fontSize="sm" fontWeight="600" color="whiteAlpha.900">
+        <Icone nom="carte" taille={15} />{b.territoire}{F.dep ? `, ${F.libelle("dep")} en évidence` : ""}
       </Flex>
-      <Text as="h2" fontSize={{ base: "22px", md: "28px" }} fontWeight="600" lineHeight="1.2" mt={2} maxW="760px" position="relative">
-        {m.libelle}</Text>
-      <Wrap mt={4} spacing={2} position="relative">
+      <Text as="h2" fontSize={{ base: "26px", md: "36px" }} fontWeight="800" lineHeight="1.05" letterSpacing="-0.025em"
+        mt={2} maxW="22ch">{m.libelle}</Text>
+      <Wrap mt={4} spacing={2}>
         {pastilles.map((p) => (
-          <WrapItem key={p}><Box bg="whiteAlpha.200" borderRadius="6px" px={2.5} py={1} fontSize="xs" fontWeight="500">{p}</Box></WrapItem>
+          <WrapItem key={p}><Box borderWidth="1px" borderColor="whiteAlpha.600" borderRadius="4px" px={2.5} py={0.5}
+            fontSize="xs" fontWeight="600">{p}</Box></WrapItem>
         ))}
       </Wrap>
-    </Box>
+    </Signal>
   );
 }
 

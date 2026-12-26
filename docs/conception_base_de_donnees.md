@@ -34,10 +34,11 @@ Chaque voie reçoit une note de 0 à 100 sur 5 critères :
    - Le résultat est stocké avec une colonne `methode` : `directe`, `fiche_parente` ou `formacode`.
    - Cette colonne est affichée à l'utilisateur.
    - L'application ne fait ensuite que des jointures simples.
-2. **Pas de table utilisateur pendant le hackathon.**
-   - Le profil, les priorités et les notes restent dans l'application.
-   - Ils sont ensuite exportés en PDF.
-   - Les comptes et le stockage de CV viendront après le hackathon.
+2. **Les comptes sont à part, dans le schéma `compte`.**
+   - Décision révisée : l'équipe a choisi d'ajouter les comptes utilisateurs (module B).
+   - Ils sont dans un schéma séparé, car l'import recrée le schéma `trivoie` à chaque fois.
+   - On garde le minimum : e-mail, nom facultatif, mot de passe chiffré, dates. Voir [comptes.md](comptes.md).
+   - Le stockage de CV n'est pas encore fait.
 3. **Une seule table pour les compétences**, macro-compétences comprises.
    - Les savoirs ne sont pas stockés : ils n'entrent pas dans le score.
 4. **L'exposition à l'IA est dans `metier`**, car il n'y a qu'une valeur par métier.

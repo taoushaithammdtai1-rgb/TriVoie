@@ -93,11 +93,11 @@ La solution comprend quatre modules :
   \item \textbf{Explicable :} le classement vient d'un calcul visible, pas d'une réponse de l'IA.
   \item \textbf{Honnête :} une donnée absente est signalée, jamais estimée ni remplacée par zéro.
   \item \textbf{Robuste :} la démonstration fonctionne avec des fichiers enregistrés, sans API externe.
-  \item \textbf{Respectueuse des données :} le CV n'est pas conservé après lecture.
+  \item \textbf{Respectueuse des données :} le CV est gardé dans le compte de la personne, qui peut le télécharger ou le supprimer ; tout est effacé avec le compte.
 \end{itemize}
 
 \subsection*{Hors du MVP}
-Comptes utilisateurs, stockage de CV, CV scannés, chatbot, offres en direct, autres pays et couverture de tous les métiers.
+CV scannés, chatbot, offres en direct, autres pays et couverture de tous les métiers.
 
 \section{Pilote et scénario de démonstration}
 \begin{table}[H]\tab
@@ -197,7 +197,7 @@ L'API des offres d'emploi de France Travail est suspendue, d'après sa fiche~\ci
 
 La table \texttt{indicateur} regroupe les salaires et l'exposition à l'IA. Les tables \texttt{formation}, \texttt{demande\_locale} et \texttt{indicateur} portent aussi un champ \texttt{source\_id}, omis du schéma pour le garder lisible. C'est ce champ qui permet d'afficher la preuve d'un chiffre.
 
-Le \textbf{profil} de l'utilisateur n'entre pas dans cette base. Il reste en mémoire pendant la session, avec trois listes : expériences, formations et compétences. Chaque compétence garde la phrase d'origine, son niveau de confiance et son statut (détectée, confirmée ou ajoutée).
+Le \textbf{profil} de l'utilisateur est gardé dans un schéma séparé (\texttt{compte}), que l'import ne touche pas. Il contient trois listes : expériences, formations et compétences. Chaque compétence garde la phrase d'origine, son niveau de confiance et son statut (détectée, confirmée ou ajoutée).
 
 \section{Du CV au profil}
 \begin{figure}[H]\centering
@@ -364,7 +364,7 @@ L'utilisateur donne à chaque critère une priorité $p_k$ de 0 à 5. La note d'
 
 \section{Protection des données}
 \begin{itemize}
-  \item Le CV est lu en mémoire, puis supprimé. Le profil disparaît à la fin de la session.
+  \item Le CV (fichier, texte lu et texte masqué) et le profil sont gardés dans le compte. La personne peut les supprimer à tout moment ; la suppression du compte efface tout.
   \item Le nom, l'adresse, le téléphone et l'e-mail sont masqués avant l'appel au modèle de langage.
   \item L'âge, la photo, le sexe et la situation familiale ne sont ni demandés ni utilisés.
   \item L'utilisateur est informé de l'analyse et donne son accord avant de déposer son CV.

@@ -21,7 +21,7 @@ function MetierChoisi({ code, search }) {
         <Flex gap={3} minW={0} flex="1">
           <PastilleIcone nom="cible" couleur="selection" fond="selectionFond" />
           <Box minW={0}>
-            <Text fontSize="11px" fontWeight="600" color="selection" textTransform="uppercase" letterSpacing="0.05em">Métier sélectionné</Text>
+            <Text fontSize="13px" fontWeight="600" color="selection">Métier sélectionné</Text>
             <Text fontSize="lg" fontWeight="600" color="titre">{m.libelle}</Text>
             <Text fontSize="sm" color="discret">{m.code_rome} · {m.grand_domaine} › {m.libelle_domaine}</Text>
             <Flex gap={5} mt={3} wrap="wrap" fontSize="sm">

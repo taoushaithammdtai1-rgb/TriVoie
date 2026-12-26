@@ -3,9 +3,9 @@ import {
   Box, Flex, Heading, ListItem, Skeleton, Stack, Text, Tooltip, UnorderedList,
 } from "@chakra-ui/react";
 import { date } from "../format.js";
-import Icone, { iconePour } from "./Icones.jsx";
+import Icone from "./Icones.jsx";
 
-// Carte TriVoie : blanche, filet fin, arrondi 12 px.
+// Carte TriVoie : blanche, filet fin, arrondi 6 px, sans ombre.
 export const Carte = forwardRef(function Carte({ children, ...reste }, ref) {
   return (
     <Box ref={ref} bg="surface" borderRadius="carte" borderWidth="1px" borderColor="bordure" boxShadow="carte"
@@ -15,11 +15,24 @@ export const Carte = forwardRef(function Carte({ children, ...reste }, ref) {
   );
 });
 
+// Panneau directionnel : fond plein de la couleur de la voie, filet blanc intérieur.
+// C'est le seul élément appuyé de la charte : logo, bandeau du baromètre, en-tête des voies.
+export function Signal({ couleur = "brand.500", children, ...reste }) {
+  return (
+    <Box bg={couleur} color="white" borderRadius="panneau" p="5px" position="relative" overflow="hidden" {...reste}>
+      <Box borderWidth="2px" borderColor="whiteAlpha.900" borderRadius="7px" px={{ base: 4, md: 6 }} py={{ base: 4, md: 5 }}
+        position="relative" h="100%">
+        {children}
+      </Box>
+    </Box>
+  );
+}
+
 // Pastille carrée avec une icône (coin des cartes).
 export function PastilleIcone({ nom, label, couleur = "accent", fond = "brand.50" }) {
   return (
     <Tooltip label={label} hasArrow isDisabled={!label}>
-      <Flex w="30px" h="30px" borderRadius="8px" bg={fond} _dark={{ bg: "whiteAlpha.100" }} color={couleur}
+      <Flex w="30px" h="30px" borderRadius="6px" bg={fond} _dark={{ bg: "whiteAlpha.100" }} color={couleur}
         align="center" justify="center" flexShrink={0} aria-label={label} role={label ? "img" : undefined}>
         <Icone nom={nom} taille={17} />
       </Flex>
@@ -43,7 +56,7 @@ export const Panneau = forwardRef(function Panneau({ titre, sousTitre, droite, s
       {(titre || droite || clic) && (
         <Flex align="flex-start" justify="space-between" gap={3} mb={4} wrap="wrap">
           <Box minW={0} flex="1">
-            {titre && <Heading as="h3" fontSize="md" fontWeight="600" color="titre" lineHeight="1.35">{titre}</Heading>}
+            {titre && <Heading as="h3" fontSize="17px" fontWeight="700" color="titre" lineHeight="1.3">{titre}</Heading>}
             {sousTitre && <Text fontSize="sm" color="discret" mt={0.5}>{sousTitre}</Text>}
           </Box>
           {clic && <AideClic texte={clic === true ? undefined : clic} />}
@@ -73,22 +86,19 @@ export function Source({ source, ...reste }) {
   );
 }
 
-// Indicateur clé : libellé en petites capitales, grand chiffre, précision, source.
+// Indicateur clé : libellé, grand chiffre, précision, source.
 // accent : filet bleu en haut (indicateur principal) ; selection : filet turquoise (chiffre filtré).
-export function Kpi({ libelle, valeur, precision, source, accent, selection, icone }) {
+export function Kpi({ libelle, valeur, precision, source, accent, selection }) {
   const filet = selection ? "selection" : accent ? "accent" : "transparent";
   return (
-    <Carte py={4} overflow="hidden">
-      <Box position="absolute" top={0} left={0} right={0} h="3px" bg={filet} />
-      <Flex align="center" gap={2.5} mb={2}>
-        <PastilleIcone nom={icone || iconePour(libelle)} couleur={selection ? "selection" : "accent"}
-          fond={selection ? "selectionFond" : "brand.50"} />
-        <Text fontSize="11px" color="discret" fontWeight="600" textTransform="uppercase" letterSpacing="0.05em"
-          lineHeight="1.25" noOfLines={2}>{libelle}</Text>
-      </Flex>
-      <Text fontSize={{ base: "24px", md: "28px" }} fontWeight="600" color="titre" lineHeight="1.2" letterSpacing="-0.01em">{valeur}</Text>
+    <Carte py={4} overflow="hidden" display="flex" flexDirection="column">
+      <Box position="absolute" top={0} left={0} right={0} h="4px" bg={filet} />
+      <Text fontSize="13px" color="discret" fontWeight="600" lineHeight="1.3" noOfLines={2}>{libelle}</Text>
+      <Text fontSize={{ base: "28px", md: "32px" }} fontWeight="800" color="titre" lineHeight="1.1" letterSpacing="-0.02em" mt={2}>
+        {valeur}</Text>
       {precision && <Text fontSize="xs" color="discret" mt={1.5} lineHeight="1.45">{precision}</Text>}
-      {source && <Source source={source} mt={2.5} pt={2.5} borderTopWidth="1px" borderColor="bordure" />}
+      <Box flex="1" />
+      {source && <Source source={source} mt={3} pt={2.5} borderTopWidth="1px" borderColor="bordure" />}
     </Carte>
   );
 }
@@ -96,12 +106,12 @@ export function Kpi({ libelle, valeur, precision, source, accent, selection, ico
 // En-tête de page : titre, description, et à droite les réglages propres à la page.
 export function EnTete({ titre, description, children }) {
   return (
-    <Flex mb={5} justify="space-between" align={{ base: "stretch", lg: "flex-end" }} gap={4}
+    <Flex mb={6} justify="space-between" align={{ base: "stretch", lg: "flex-end" }} gap={4}
       direction={{ base: "column", lg: "row" }}>
       <Box minW={0}>
-        <Heading as="h1" fontSize={{ base: "22px", md: "26px" }} fontWeight="600" color="titre"
-          letterSpacing="-0.01em" lineHeight="1.2">{titre}</Heading>
-        {description && <Text color="discret" mt={1.5} maxW="75ch" fontSize="sm">{description}</Text>}
+        <Heading as="h1" fontSize={{ base: "28px", md: "36px" }} fontWeight="800" color="titre"
+          letterSpacing="-0.025em" lineHeight="1.05">{titre}</Heading>
+        {description && <Text color="discret" mt={2} maxW="68ch" fontSize="md" lineHeight="1.5">{description}</Text>}
       </Box>
       {children && <Flex gap={3} wrap="wrap" align="flex-end">{children}</Flex>}
     </Flex>
@@ -134,7 +144,7 @@ export function Etat({ charge, erreur, children }) {
         <Flex gap={3} align="center" color="red.500">
           <Icone nom="alerte" taille={22} />
           <Text fontWeight="500" color="texte">
-            Impossible de lire les données ({erreur}). Vérifiez que l'API et la base sont démarrées.
+            Les données n'ont pas pu être lues ({erreur}). Démarrez l'API et la base, puis rechargez la page.
           </Text>
         </Flex>
       </Carte>
@@ -142,8 +152,8 @@ export function Etat({ charge, erreur, children }) {
   if (charge)
     return (
       <Stack spacing={4}>
-        <Flex gap={4}>{[0, 1, 2, 3].map((i) => <Skeleton key={i} flex="1" h="118px" borderRadius="12px" />)}</Flex>
-        <Skeleton h="340px" borderRadius="12px" />
+        <Flex gap={4}>{[0, 1, 2, 3].map((i) => <Skeleton key={i} flex="1" h="118px" borderRadius="6px" />)}</Flex>
+        <Skeleton h="340px" borderRadius="6px" />
       </Stack>
     );
   return children;

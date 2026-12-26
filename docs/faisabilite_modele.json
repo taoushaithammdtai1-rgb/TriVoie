@@ -1,0 +1,29 @@
+{
+  "date": "2026-12-23",
+  "couples": 74404,
+  "positifs": 18601,
+  "metiers_depart": 1923,
+  "variables": [
+    "prox_arbre",
+    "prox_sens",
+    "acquises_part",
+    "a_developper_part",
+    "mots_cles_jaccard",
+    "meme_grand_domaine",
+    "meme_domaine",
+    "meme_parent",
+    "ecart_ia",
+    "ecart_ia_abs",
+    "cadre_source",
+    "cadre_cible",
+    "taille_ratio"
+  ],
+  "sens": true,
+  "negatifs_par_positif": 3,
+  "validation": "GroupKFold 5 plis par métier de départ",
+  "auc": 0.8534,
+  "precision_moyenne": 0.6871,
+  "precision_10_premiers": 0.6362,
+  "auc_reference_proximite": 0.7582,
+  "precision_moyenne_reference": 0.5343
+}

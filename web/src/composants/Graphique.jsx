@@ -6,11 +6,11 @@ import { nombre } from "../format.js";
 // Couleurs des graphiques, charte TriVoie. C.clair = barre de fond (« total »), assombrie en mode sombre.
 // C.sel = turquoise : l'élément sélectionné par un filtre, partout.
 export const C = {
-  brand: "#1F7FBF", cyan: "#0FA3A3", clair: "#DCE6F0", vert: "#2E9467", orange: "#E0962A",
+  brand: "#1F7FBF", cyan: "#0FA3A3", clair: "#DCE6F0", vert: "#2A8A5C", orange: "#E0962A",
   rouge: "#C8424F", violet: "#6C5BB8", gris: "#8795A6", marine: "#0B2545", sel: "#0FA3A3",
 };
 export const PALETTE = [C.brand, C.cyan, C.orange, C.violet, C.rouge, C.vert, C.gris, "#7FB3DB"];
-const POLICE = "'IBM Plex Sans', system-ui, sans-serif";
+const POLICE = "'Overpass', system-ui, sans-serif";
 
 // Met en évidence les éléments sélectionnés : couleur de sélection, les autres atténués.
 // valeurs : nombres ; estSel(i) : vrai pour un élément sélectionné.
@@ -99,7 +99,7 @@ export default function Graphique({ option, hauteur = 320, onClic, vide, label }
     g.on("click", (p) => clic.current && clic.current(p));
     const ro = new ResizeObserver(() => g.resize());
     ro.observe(ref.current);
-    // Les libellés sont mesurés avec la police : on recalcule une fois IBM Plex Sans chargée.
+    // Les libellés sont mesurés avec la police : on recalcule une fois Overpass chargée.
     document.fonts?.ready.then(() => !g.isDisposed() && g.resize({ animation: { duration: 0 } }));
     return () => { ro.disconnect(); g.dispose(); };
   }, []);
