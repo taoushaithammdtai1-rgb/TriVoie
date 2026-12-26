@@ -1,0 +1,4 @@
+Indice LIFT, HEC Paris. Licence CC BY 4.0.
+Origine : https://github.com/heclift/website (dossier data/ai-trackers/metiers-exposes)
+Commit 71810aee94734aa0982b124f22f1f249e48334d0 du 2026-12-15
+Page : https://heclift.github.io/website/ai-trackers/metiers-exposes/

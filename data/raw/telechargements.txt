@@ -1,0 +1,7 @@
+2026-12-16	formations/formations_pilote.csv	https://opendata.caissedesdepots.fr/api/explore/v2.1/catalog/datasets/moncompteformation_catalogueformation/exports/csv?where=code_rome_1+in+%28%22M1607%22%2C%22M1608%22%2C%22M1609%22%2C%22M1501%22%2C%22M1502%22%2C%22M1419%22%2C%22M1405%22%2C%22M1811%22%29+or+code_rome_2+in+%28%22M1607%22%2C%22M1608%22%2C%22M1609%22%2C%22M1501%22%2C%22M1502%22%2C%22M1419%22%2C%22M1405%22%2C%22M1811%22%29+or+code_rome_3+in+%28%22M1607%22%2C%22M1608%22%2C%22M1609%22%2C%22M1501%22%2C%22M1502%22%2C%22M1419%22%2C%22M1405%22%2C%22M1811%22%29+or+code_rome_4+in+%28%22M1607%22%2C%22M1608%22%2C%22M1609%22%2C%22M1501%22%2C%22M1502%22%2C%22M1419%22%2C%22M1405%22%2C%22M1811%22%29+or+code_rome_5+in+%28%22M1607%22%2C%22M1608%22%2C%22M1609%22%2C%22M1501%22%2C%22M1502%22%2C%22M1419%22%2C%22M1405%22%2C%22M1811%22%29&delimiter=%3B
+2026-12-16	fap/dares_nomenclature_fap2021.csv	https://www.data.gouv.fr/api/1/datasets/r/f1be98eb-0414-4648-a683-7dbed3ebaca7
+2026-12-16	mots_cles_cv/mots-cles-cv-par-metier.csv	https://www.data.gouv.fr/api/1/datasets/r/1a5a5bce-494c-4eff-8e93-61e9607bcf47
+2026-12-16	mots_cles_cv/mots-cles-cv.csv	https://www.data.gouv.fr/api/1/datasets/r/e01fb8dc-4a77-4655-9b14-08d723a39483
+2026-12-16	geo/regions.json	https://geo.api.gouv.fr/regions
+2026-12-16	geo/departements.json	https://geo.api.gouv.fr/departements
+2026-12-16	geo/communes.json	https://geo.api.gouv.fr/communes?fields=nom,code,codesPostaux,codeDepartement,codeRegion,population
