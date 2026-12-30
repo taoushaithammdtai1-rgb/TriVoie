@@ -1,2 +1,7 @@
 # Les scripts shell exécutés dans le conteneur Linux doivent garder des fins de ligne LF
 *.sh text eol=lf
+
+# Statistiques de langues GitHub (Linguist) : le code principal est en Python.
+# L'interface web et la documentation LaTeX ne comptent pas dans la barre des langues.
+web/** linguist-vendored
+docs/** linguist-documentation
